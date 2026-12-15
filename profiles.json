@@ -1,0 +1,32 @@
+{
+    "btn_macros_deej": {
+        "btn1": "F16",
+        "btn3": "d",
+        "btn0": "caps_lock"
+    },
+    "btn_macros_shift_deej": {
+        "btn3_shift": "alt"
+    },
+    "btn_macros_color": {
+        "btn1": "F16",
+        "btn3": "f",
+        "btn0": "alt_l"
+    },
+    "btn_macros_shift_color": {},
+    "pot_programs_deej": {
+        "pot0": "firefox.exe",
+        "pot1": "Master",
+        "pot2": "VoicemodDesktop.exe",
+        "pot3": "Master_Mic",
+        "pot4": "",
+        "pot5": ""
+    },
+    "pot_programs_color": {
+        "pot0": "Gain",
+        "pot1": "Contrast",
+        "pot2": "",
+        "pot3": "",
+        "pot4": "",
+        "pot5": ""
+    }
+}
