@@ -27,7 +27,7 @@ MIN_CURSO = 100       # pot que varia menos que isso na calibração é tratado 
 BAUD = 115200
 
 MODELOS = {"4P9B": "LauraDeck", "6P6B": "EJDeck"}
-HEX_DO_MODELO = {"4P9B": "modelo1", "6P6B": "modelo2"}
+NUM_MODELO = {"4P9B": 1, "6P6B": 2}  # número do MODELO no firmware; o .hex fica em firmware/build/modeloN/
 
 
 def get_resource_path(rel):
@@ -337,22 +337,25 @@ class Deck:
         self._cal_ativa = None
 
     # --- firmware ---
-    def gravar_firmware(self, hex_path):
-        """Fecha a porta, grava e deixa a thread reconectar. Devolve (ok, saída)."""
-        porta = self.info["porta"] if self.info else None
+    def gravar_firmware(self, hex_path, porta=None):
+        """Fecha a porta, grava e deixa a thread reconectar. Devolve (ok, saída).
+        `porta` serve para recuperar um Nano sem firmware válido, que nunca se identifica como deck."""
+        porta = porta or (self.info["porta"] if self.info else None)
         if not porta:
-            return False, "Nenhum deck conectado."
+            return False, "Nenhuma porta escolhida."
         self._pausado.set()
-        self._desconectar()
+        if self.ser:
+            self._desconectar()
         try:
             return gravar_hex(porta, hex_path)
         finally:
+            self._recusadas = {r for r in self._recusadas if r[0] != porta}  # testa de novo com o firmware novo
             self._pausado.clear()
 
 
 def hex_do_modelo(modelo):
-    pasta = HEX_DO_MODELO.get(modelo)
-    caminho = pasta and get_resource_path(os.path.join("firmware", "build", pasta, "EJDECK.ino.hex"))
+    n = NUM_MODELO.get(modelo)
+    caminho = n and get_resource_path(os.path.join("firmware", "build", f"modelo{n}", "EJDECK.ino.hex"))
     return caminho if caminho and os.path.exists(caminho) else None
 
 

@@ -25,7 +25,6 @@ import sistema
 import widgets as W
 from widgets import T, com_icone, rotulo
 
-NUM_MODELO = {"4P9B": 1, "6P6B": 2}
 ICONES_NOVA_ACAO = ["chat", "music", "game", "camera", "globe", "lock", "folder", "monitor", "mic", "play", "app", "keyboard"]
 TIPOS = {"botao": [("atalho", "Atalho de teclado"), ("programa", "Abrir programa"), ("texto", "Digitar texto")],
          "pot": [("volume", "Volume de programa"), ("editor", "Atalho por giro")]}
@@ -323,7 +322,7 @@ class Janela(QMainWindow):
             a.setChecked(nome == self.perfil)
             grupo.addAction(a)
         menu.addSeparator()
-        menu.addAction("Gerenciar perfis…", lambda: self.ir_para(1))
+        menu.addAction("Gerenciar perfis…", lambda: (self.mostrar(), self.ir_para(1)))  # vale também na bandeja
 
     # ---------- navegação e atualização ----------
     def ir_para(self, i):
@@ -358,7 +357,7 @@ class Janela(QMainWindow):
         self.led_status.setStyleSheet(f"background: {cor}; border-radius: 5px;")
         if i:
             self.st_titulo.setText(f"{dk.MODELOS.get(i['modelo'], i['modelo'])} conectado")
-            n = NUM_MODELO.get(i["modelo"], "?")
+            n = dk.NUM_MODELO.get(i["modelo"], "?")
             self.st_sub.setText(f"Modelo {n} · firmware v{i['versao']} · {os.path.basename(i['porta'])}")
         else:
             self.st_titulo.setText("Nenhum deck conectado")
@@ -484,21 +483,34 @@ class Janela(QMainWindow):
             QMessageBox.information(self, "Calibrar pots", "Calibração salva para este aparelho.")
 
     def gravar_firmware(self):
-        if not self.info:
-            QMessageBox.information(self, "Gravar firmware", "Conecte o deck para gravar o firmware.")
-            return
-        hexp = dk.hex_do_modelo(self.info["modelo"]) or QFileDialog.getOpenFileName(
+        if self.info:
+            porta, modelo = self.info["porta"], self.info["modelo"]
+        else:  # deck sem firmware válido (gravação interrompida, Nano novo): escolhe porta e modelo à mão
+            portas = {f"{p.device} — {p.description}": p.device for p in dk.portas_candidatas()}
+            if not portas:
+                QMessageBox.information(self, "Gravar firmware", "Nenhum Arduino Nano encontrado. Conecte o deck pelo USB.")
+                return
+            escolha, ok = QInputDialog.getItem(self, "Gravar firmware", "O deck não respondeu. Em qual porta ele está?",
+                                               list(portas), 0, False)
+            if not ok:
+                return
+            modelos = {f"{nome} (modelo {dk.NUM_MODELO[m]})": m for m, nome in dk.MODELOS.items()}
+            qual, ok = QInputDialog.getItem(self, "Gravar firmware", "Qual é o modelo do deck?", list(modelos), 0, False)
+            if not ok:
+                return
+            porta, modelo = portas[escolha], modelos[qual]
+        hexp = dk.hex_do_modelo(modelo) or QFileDialog.getOpenFileName(
             self, "Escolha o firmware (.hex)", "", "Firmware (*.hex)")[0]
         if not hexp:
             return
-        nome = dk.MODELOS.get(self.info["modelo"], self.info["modelo"])
         if QMessageBox.question(self, "Gravar firmware",
-                                f"Gravar {os.path.basename(hexp)} no {nome} em {self.info['porta']}?\n"
+                                f"Gravar {os.path.basename(hexp)} no {dk.MODELOS.get(modelo, modelo)} em {porta}?\n"
                                 "O deck fica desconectado por alguns segundos.") != QMessageBox.Yes:
             return
         self.gravando = True
         self.pg_config.atualizar()
-        threading.Thread(target=lambda: self.ponte.firmware.emit(*self.deck.gravar_firmware(hexp)), daemon=True).start()
+        threading.Thread(target=lambda: self.ponte.firmware.emit(*self.deck.gravar_firmware(hexp, porta)),
+                         daemon=True).start()
 
     def fim_firmware(self, ok, saida):
         self.gravando = False

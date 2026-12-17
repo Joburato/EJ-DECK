@@ -99,5 +99,27 @@ class EstadoDoDeck(unittest.TestCase):
         self.assertEqual((d.apertados, d.camadas.camada, d.pots[5]), ([1], 1, 1.0))
 
 
+class Firmware(unittest.TestCase):
+    def test_recupera_nano_sem_firmware_pela_porta(self):
+        import threading
+        from unittest import mock
+        d = deck.Deck.__new__(deck.Deck)  # sem thread nem porta, como um Nano que nunca se identificou
+        d.ser, d.info, d._pausado = None, None, threading.Event()
+        d._recusadas = {("/dev/ttyUSB0", "hw"), ("/dev/ttyUSB1", "hw")}
+        with mock.patch.object(deck, "gravar_hex", return_value=(True, "ok")) as g:
+            self.assertEqual(d.gravar_firmware("x.hex", "/dev/ttyUSB0"), (True, "ok"))
+        g.assert_called_once_with("/dev/ttyUSB0", "x.hex")
+        self.assertEqual(d._recusadas, {("/dev/ttyUSB1", "hw")})   # a porta gravada volta a ser testada
+        self.assertFalse(d._pausado.is_set())
+        self.assertEqual(deck.Deck.gravar_firmware(d, "x.hex"), (False, "Nenhuma porta escolhida."))
+
+    def test_hex_por_modelo(self):
+        for modelo, n in deck.NUM_MODELO.items():
+            h = deck.hex_do_modelo(modelo)
+            if h:  # firmware/build não é versionado
+                self.assertIn(f"modelo{n}", h)
+        self.assertIsNone(deck.hex_do_modelo("9P9B"))
+
+
 if __name__ == "__main__":
     unittest.main()
