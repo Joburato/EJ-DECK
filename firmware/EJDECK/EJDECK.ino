@@ -6,7 +6,7 @@
 //   arduino-cli compile -b arduino:avr:nano --build-property "compiler.cpp.extra_flags=-DMODELO=2" firmware/EJDECK
 
 #ifndef MODELO
-#define MODELO 1
+#define MODELO 2  // EJDeck
 #endif
 
 #define VERSAO 2
@@ -14,19 +14,19 @@
 // Ordem dos botoes: macros primeiro, depois MODE e SHIFT (sempre os 2 ultimos).
 // Ordem dos LEDs: bit 0 da camada, bit 1 da camada, shift (o app cicla 4 camadas pelo MODE).
 #if MODELO == 1
-// LauraDeck: 4 pots, 9 macros. Pinos como soldados (teste de solda), nao o diagrama.
-#define NOME_MODELO "4P9B"
-const byte POTS[] = {A0, A1, A3, A5};  // pots 3 e 4 ressoldados em A3 e A5
-const bool INVERTE_POT[] = {true, true, true, true};  // diminuiam girando para a direita
-const byte BTNS[] = {11, 10, 8, 7, 9, 4, 6, 12, 5, 2, 3};  // D2 = MODE, D3 = SHIFT
-const byte LEDS[] = {A4, A2, 13};  // LEDs ainda nao soldados. A2 a confirmar: o diagrama punha o LED 2 em A5, que virou pot
-#elif MODELO == 2
-// EJDeck: 6 pots, 6 macros
+// LauraDeck: 6 pots, 6 macros
 #define NOME_MODELO "6P6B"
 const byte POTS[] = {A0, A1, A2, A3, A4, A5};
 const bool INVERTE_POT[] = {false, false, false, false, false, false};
 const byte BTNS[] = {2, 3, 4, 5, 6, 7, 8, 9};  // D8 = MODE, D9 = SHIFT
 const byte LEDS[] = {10, 11, 12};
+#elif MODELO == 2
+// EJDeck: 4 pots, 9 macros. Pinos como soldados (teste de solda), nao o diagrama.
+#define NOME_MODELO "4P9B"
+const byte POTS[] = {A0, A1, A3, A5};  // pots 3 e 4 ressoldados em A3 e A5
+const bool INVERTE_POT[] = {true, true, true, true};  // diminuiam girando para a direita
+const byte BTNS[] = {11, 10, 8, 7, 9, 4, 6, 12, 5, 2, 3};  // D2 = MODE, D3 = SHIFT
+const byte LEDS[] = {A4, A2, 13};  // LEDs ainda nao soldados. A2 a confirmar: o diagrama punha o LED 2 em A5, que virou pot
 #else
 #error "MODELO invalido"
 #endif

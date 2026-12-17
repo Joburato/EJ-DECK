@@ -22,7 +22,7 @@ class Dados(unittest.TestCase):
     def test_salvar_e_carregar(self):
         d = dados.padrao()
         nome = dados.perfil_ativo(d, "4P9B")
-        self.assertEqual(nome, "Padrão LauraDeck")
+        self.assertEqual(nome, "Padrão EJDeck")
         cam = d["perfis"][nome]["camadas"]
         self.assertEqual((len(cam), len(cam[0]["pots"]), len(cam[0]["botoes"])), (4, 4, 9))
         cam[2]["botoes"][8] = {"acao": "mutar-mic", "popup": True}
@@ -37,7 +37,7 @@ class Dados(unittest.TestCase):
         d = dados.padrao()
         dados.novo_perfil(d, "Lab", "6P6B")
         d["config"]["perfilAtivo"]["4P9B"] = "Lab"   # perfil de outro modelo não vale
-        self.assertEqual(dados.perfil_ativo(d, "4P9B"), "Padrão LauraDeck")
+        self.assertEqual(dados.perfil_ativo(d, "4P9B"), "Padrão EJDeck")
         self.assertEqual(dados.perfil_ativo(d, "6P6B"), "Lab")
 
     def test_json_corrompido_vira_bak(self):
@@ -104,6 +104,21 @@ class Dados(unittest.TestCase):
         d2, _ = dados.carregar(self.arq)
         self.assertEqual(dados.acao(d2, "u-brilho")["tipo"], "comando")
         self.assertEqual(dados.acao(d2, "brilho")["tipo"], "brilho")
+
+    def test_nomes_padrao_trocados_sao_corrigidos(self):
+        d = dados.padrao()
+        dados.novo_perfil(d, "Padrão LauraDeck", "4P9B")   # como ficou com os nomes antigos
+        dados.novo_perfil(d, "Padrão EJDeck", "6P6B")
+        dados.novo_perfil(d, "Perfil 2", "4P9B")
+        d["config"]["perfilAtivo"] = {"4P9B": "Padrão LauraDeck", "6P6B": "Padrão EJDeck"}
+        d["acoes"].append({"id": "u-ir", "nome": "Ir", "icone": "folder", "tipo": "perfil", "valor": "Padrão LauraDeck",
+                           "alvo": "botao"})
+        dados.salvar(d, self.arq)
+        d2, _ = dados.carregar(self.arq)
+        self.assertEqual({n: p["modelo"] for n, p in d2["perfis"].items()},
+                         {"Padrão EJDeck": "4P9B", "Padrão LauraDeck": "6P6B", "Perfil 2": "4P9B"})
+        self.assertEqual(d2["config"]["perfilAtivo"], {"4P9B": "Padrão EJDeck", "6P6B": "Padrão LauraDeck"})
+        self.assertEqual(dados.acao(d2, "u-ir")["valor"], "Padrão EJDeck")
 
     def test_macro(self):
         self.assertEqual(dados.ler_macro("Tecla ctrl+c\n\n espera 200\ntexto  Olá mundo "),

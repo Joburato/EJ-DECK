@@ -17,10 +17,11 @@ Os dois decks usam o mesmo firmware. O modelo é escolhido na compilação com `
 
 | `MODELO` | Placa | ID no protocolo | Pots | Botões (macros + MODE + SHIFT) | LEDs (bit 0 e bit 1 da camada, shift) |
 |---|---|---|---|---|---|
-| **1** | **LauraDeck** | `4P9B` | 4: A0, A1, A3, A5 (invertidos) | 9 macros: D11, D10, D8, D7, D9, D4, D6, D12, D5 · MODE D2 · SHIFT D3 | A4, A2 (a confirmar), D13 (ainda não soldados) |
-| **2** | **EJDeck** | `6P6B` | 6: A0–A5 | 6 macros: D2–D7 · MODE D8 · SHIFT D9 | D10, D11, D12 |
+| **1** | **LauraDeck** | `6P6B` | 6: A0–A5 | 6 macros: D2–D7 · MODE D8 · SHIFT D9 | D10, D11, D12 |
+| **2** | **EJDeck** | `4P9B` | 4: A0, A1, A3, A5 (invertidos) | 9 macros: D11, D10, D8, D7, D9, D4, D6, D12, D5 · MODE D2 · SHIFT D3 | A4, A2 (a confirmar), D13 (ainda não soldados) |
 
-- **Pinos do LauraDeck:** seguem a placa como foi soldada, não o diagrama. Os pots 3 e 4 foram ressoldados em A3 e A5, e os quatro giram invertidos (o firmware corrige).
+- **Pinos do EJDeck:** seguem a placa como foi soldada, não o diagrama. Os pots 3 e 4 foram ressoldados em A3 e A5, e os quatro giram invertidos (o firmware corrige).
+- **Nomes:** o EJDeck é a placa de 4 pots e 9 botões (`4P9B`, modelo 2); o LauraDeck é a de 6 pots e 6 botões (`6P6B`, modelo 1). Já estiveram trocados no código; o app corrige sozinho os perfis padrão criados com o nome antigo.
 - **Número do modelo e ID:** o app identifica o deck pelo ID (`4P9B` ou `6P6B`), nunca pelo número do `MODELO`. Mudar a numeração não afeta decks já gravados.
 
 ## Estrutura do repositório
@@ -130,7 +131,7 @@ arduino-cli compile -b arduino:avr:nano --build-property "compiler.cpp.extra_fla
 arduino-cli compile -b arduino:avr:nano --build-property "compiler.cpp.extra_flags=-DMODELO=2" --output-dir firmware/build/modelo2 firmware/EJDECK
 ```
 
-Sem `-DMODELO`, o sketch compila o modelo 1 (LauraDeck).
+Sem `-DMODELO`, o sketch compila o modelo 2 (EJDeck).
 
 ### Gravar
 
@@ -180,10 +181,10 @@ As telas do app novo estão no FigCraft, em `~/Documentos/FigCraft/EJ-DECK.figcr
 
 Guardado só como referência. Não use em placas novas.
 
-- `OLD/EJDECK.ino`: firmware v1 do EJDeck.
+- `OLD/EJDECK.ino`: firmware v1 da placa de 6 pots e 6 botões (hoje chamada de LauraDeck).
 - `OLD/LauraDeck_Nano_Teste/`: o primeiro app (`LauraDeck OG.py`, `LauraDeck Arthur.py`), o firmware de teste do LauraDeck e os `.spec` do PyInstaller.
 
 ## Pendências
 
 - Empacotamento: falta o PyInstaller (`.exe` no Windows, AppImage no Linux) com o avrdude e os `.hex` dentro.
-- LEDs do LauraDeck: ainda não soldados. O pino A2 precisa ser confirmado.
+- LEDs do EJDeck: ainda não soldados. O pino A2 precisa ser confirmado.

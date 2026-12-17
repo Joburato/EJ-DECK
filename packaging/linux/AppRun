@@ -1,0 +1,4 @@
+#!/bin/sh
+# Entrada do AppImage: o app empacotado pelo PyInstaller fica em usr/lib/EJDECK.
+AQUI="$(dirname "$(readlink -f "$0")")"
+exec "$AQUI/usr/lib/EJDECK/EJDECK" "$@"

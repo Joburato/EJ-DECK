@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=EJ//DECK
+Comment=Deck de controle: volume, atalhos, sons e mais
+Exec=EJDECK
+Icon=ejdeck
+Categories=Utility;AudioVideo;
+Terminal=false
