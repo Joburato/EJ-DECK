@@ -1,0 +1,9 @@
+# EJ//DECK: libera para o usuário logado (uaccess) a porta do deck e o teclado virtual, sem sudo nem grupo dialout.
+# Instalada pelo app (Configurações > Instalar permissões) em /etc/udev/rules.d/.
+# Nano com FTDI e com CH340/CH341
+SUBSYSTEM=="tty", ATTRS{idVendor}=="0403", ATTRS{idProduct}=="6001", TAG+="uaccess"
+SUBSYSTEM=="tty", ATTRS{idVendor}=="1a86", ATTRS{idProduct}=="7523", TAG+="uaccess"
+# Nano Every/original (ATmega16U2)
+SUBSYSTEM=="tty", ATTRS{idVendor}=="2341", TAG+="uaccess"
+# /dev/uinput para o app apertar teclas. Atenção: libera qualquer programa do usuário a simular teclado e mouse.
+KERNEL=="uinput", SUBSYSTEM=="misc", TAG+="uaccess", OPTIONS+="static_node=uinput"

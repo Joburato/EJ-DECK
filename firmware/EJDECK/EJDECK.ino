@@ -12,7 +12,7 @@
 #define VERSAO 2
 
 // Ordem dos botoes: macros primeiro, depois MODE e SHIFT (sempre os 2 ultimos).
-// Ordem dos LEDs: modo 0, modo 1, shift.
+// Ordem dos LEDs: bit 0 da camada, bit 1 da camada, shift (o app cicla 4 camadas pelo MODE).
 #if MODELO == 1
 // LauraDeck: 4 pots, 9 macros. Pinos como soldados (teste de solda), nao o diagrama.
 #define NOME_MODELO "4P9B"
@@ -84,7 +84,7 @@ void enviarEstado() {
 
 // Comandos do PC, um por linha:
 //   ?        -> responde ID e estado atual
-//   L:1,0,1  -> liga/desliga os LEDs (modo 0, modo 1, shift)
+//   L:1,0,1  -> liga/desliga os LEDs (bit 0, bit 1, shift)
 void executar(const char* c) {
   if (c[0] == '?' && c[1] == 0) {
     enviarId();

@@ -51,65 +51,9 @@ def ellipse(cx, cy, r, fill, name="ellipse", **props):
 
 
 # ---- ícones: desenhados numa grade 24×24 e escalados aqui (a biblioteca de ícones do FigCraft está desligada) ----
-def c(cx, cy, r):
-    k = 0.5523 * r
-    return (f"M{cx+r} {cy} C{cx+r} {cy+k} {cx+k} {cy+r} {cx} {cy+r} C{cx-k} {cy+r} {cx-r} {cy+k} {cx-r} {cy} "
-            f"C{cx-r} {cy-k} {cx-k} {cy-r} {cx} {cy-r} C{cx+k} {cy-r} {cx+r} {cy-k} {cx+r} {cy} Z")
-
-
-def rr(x, y, w, h, r):
-    return (f"M{x+r} {y} L{x+w-r} {y} C{x+w} {y} {x+w} {y} {x+w} {y+r} L{x+w} {y+h-r} C{x+w} {y+h} {x+w} {y+h} {x+w-r} {y+h} "
-            f"L{x+r} {y+h} C{x} {y+h} {x} {y+h} {x} {y+h-r} L{x} {y+r} C{x} {y} {x} {y} {x+r} {y} Z")
-
-
-def gear():
-    ticks = []
-    for i in range(8):
-        a = i * math.pi / 4
-        ticks.append(f"M{12+7.5*math.cos(a):.2f} {12+7.5*math.sin(a):.2f} L{12+10*math.cos(a):.2f} {12+10*math.sin(a):.2f}")
-    return c(12, 12, 3) + " " + c(12, 12, 7.5) + " " + " ".join(ticks)
-
-
-ICONS = {
-    "volume": "M4 9 L8 9 L13 5 L13 19 L8 15 L4 15 Z M16.5 9 C17.8 10.5 17.8 13.5 16.5 15 M19 6.5 C21.7 9.5 21.7 14.5 19 17.5",
-    "mic": rr(9, 3, 6, 11, 3) + " M5.5 11 C5.5 18.5 18.5 18.5 18.5 11 M12 17.5 L12 21 M8.5 21 L15.5 21",
-    "music": "M9 18 L9 5 L20 3 L20 16 " + c(6.5, 18, 2.5) + " " + c(17.5, 16, 2.5),
-    "chat": "M6 4 L18 4 C19.7 4 21 5.3 21 7 L21 14 C21 15.7 19.7 17 18 17 L12 17 L7 21 L8 17 L6 17 C4.3 17 3 15.7 3 14 L3 7 C3 5.3 4.3 4 6 4 Z",
-    "globe": c(12, 12, 9) + " M3 12 L21 12 M12 3 C8 7.5 8 16.5 12 21 M12 3 C16 7.5 16 16.5 12 21",
-    "game": rr(2, 7, 20, 11, 5) + " M7 10.5 L7 14.5 M5 12.5 L9 12.5 " + c(16, 11.5, 0.8) + " " + c(18, 13.8, 0.8),
-    "play": "M7 5 L19 12 L7 19 Z",
-    "next": "M5 5 L15 12 L5 19 Z M19 5 L19 19",
-    "micoff": rr(9, 3, 6, 11, 3) + " M5.5 11 C5.5 18.5 18.5 18.5 18.5 11 M12 17.5 L12 21 M4 3 L20 21",
-    "camera": rr(3, 7, 18, 13, 2) + " M8 7 L9.5 4.5 L14.5 4.5 L16 7 " + c(12, 13.5, 3.5),
-    "lock": rr(5, 11, 14, 10, 2) + " M8 11 L8 8 C8 2.7 16 2.7 16 8 L16 11",
-    "scissors": c(6, 7, 2.5) + " " + c(6, 17, 2.5) + " M8 8.5 L20 18 M8 15.5 L20 6",
-    "undo": "M9 7 L4 12 L9 17 M4 12 L15 12 C18 12 20 14 20 17",
-    "copy": rr(8, 8, 12, 12, 2) + " M16 8 L16 6 C16 4.9 15.1 4 14 4 L6 4 C4.9 4 4 4.9 4 6 L4 14 C4 15.1 4.9 16 6 16 L8 16",
-    "plus": "M12 5 L12 19 M5 12 L19 12",
-    "gear": gear(),
-    "layers": "M12 3 L21 8 L12 13 L3 8 Z M3 12.5 L12 17.5 L21 12.5 M3 16.5 L12 21.5 L21 16.5",
-    "keyboard": rr(2, 6, 20, 12, 2) + " M6 10 L6.5 10 M10 10 L10.5 10 M14 10 L14.5 10 M18 10 L18.5 10 M7 14.5 L17 14.5",
-    "bell": "M6 16 L6 11 C6 7.7 8.7 5 12 5 C15.3 5 18 7.7 18 11 L18 16 L20 18 L4 18 Z M10 21 L14 21",
-    "moon": "M20 14.5 C18.9 15 17.7 15.2 16.5 15.2 C12 15.2 8.5 11.6 8.5 7.2 C8.5 6 8.7 4.9 9.2 3.9 C5.6 5.1 3 8.5 3 12.5 C3 17.5 7 21.5 12 21.5 C15.7 21.5 18.8 19.3 20 14.5 Z",
-    "power": "M12 3 L12 11 M7 6 C3.5 9 3.5 15 7 18 C10 20.7 14 20.7 17 18 C20.5 15 20.5 9 17 6",
-    "tray": rr(3, 5, 18, 15, 2) + " M3 13 L7 13 L9 16 L15 16 L17 13 L21 13",
-    "monitor": rr(3, 4, 18, 12, 2) + " M8 20 L16 20 M12 16 L12 20",
-    "pencil": "M4 20 L4 16 L16 4 L20 8 L8 20 Z",
-    "trash": "M4 7 L20 7 M9 7 L9 4 L15 4 L15 7 M6 7 L7 20 L17 20 L18 7",
-    "dial": c(12, 13, 6.5) + " M12 13 L15 10 M2.5 13 L4 13 M20 13 L21.5 13 M12 3 L12 4.5 M5 6 L6 7 M19 6 L18 7",
-    "zoom": c(11, 11, 6) + " M15.5 15.5 L20 20 M8.5 11 L13.5 11 M11 8.5 L11 13.5",
-    "search": c(11, 11, 6) + " M15.5 15.5 L20 20",
-    "check": "M5 12 L10 17 L19 7",
-    "close": "M6 6 L18 18 M18 6 L6 18",
-    "chevron": "M6 9 L12 15 L18 9",
-    "brush": "M15 4 L20 9 L11 18 L6 13 Z M6 13 C3 13 3 17 3 20 C6 20 10 20 11 18",
-    "sun": c(12, 12, 4) + " M12 2 L12 4 M12 20 L12 22 M2 12 L4 12 M20 12 L22 12 M4.9 4.9 L6.3 6.3 M17.7 17.7 L19.1 19.1 M4.9 19.1 L6.3 17.7 M17.7 6.3 L19.1 4.9",
-    "scroll": rr(7, 3, 10, 18, 5) + " M12 7 L12 10",
-    "folder": "M3 6 C3 5 4 4 5 4 L9 4 L11 7 L19 7 C20 7 21 8 21 9 L21 18 C21 19 20 20 19 20 L5 20 C4 20 3 19 3 18 Z",
-    "deck": rr(2, 5, 20, 14, 3) + " " + c(7, 10, 2) + " " + c(12, 10, 2) + " " + c(17, 10, 2) + " M5.5 15 L8.5 15 M10.5 15 L13.5 15 M15.5 15 L18.5 15",
-    "text": "M5 6 L5 4 L19 4 L19 6 M12 4 L12 20 M9 20 L15 20",
-    "app": rr(3, 3, 18, 18, 4) + " M3 8 L21 8",
-}
+import os  # noqa: E402
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "app"))
+from icones import ICONS  # noqa: E402  (o app usa os mesmos ícones)
 
 
 def scale_path(path, s):

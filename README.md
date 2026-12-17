@@ -1,6 +1,6 @@
 # EJ//DECK
 
-O EJ//DECK é um deck de controle com Arduino Nano, com potenciômetros, botões e LEDs. Ele vem com um app em Python para Windows. Os pots controlam o volume de cada programa e funções de editores (zoom, scrub, pincel). Os botões disparam atalhos de teclado.
+O EJ//DECK é um deck de controle com Arduino Nano, com potenciômetros, botões e LEDs. Ele vem com um app em Python para Windows e Linux. Os pots controlam o volume de cada programa e funções de editores (zoom, scrub, pincel). Os botões disparam atalhos de teclado.
 
 - [Modelos](#modelos)
 - [Estrutura do repositório](#estrutura-do-repositório)
@@ -15,7 +15,7 @@ O EJ//DECK é um deck de controle com Arduino Nano, com potenciômetros, botões
 
 Os dois decks usam o mesmo firmware. O modelo é escolhido na compilação com `-DMODELO=N`.
 
-| `MODELO` | Placa | ID no protocolo | Pots | Botões (macros + MODE + SHIFT) | LEDs (modo 0, modo 1, shift) |
+| `MODELO` | Placa | ID no protocolo | Pots | Botões (macros + MODE + SHIFT) | LEDs (bit 0 e bit 1 da camada, shift) |
 |---|---|---|---|---|---|
 | **1** | **LauraDeck** | `4P9B` | 4: A0, A1, A3, A5 (invertidos) | 9 macros: D11, D10, D8, D7, D9, D4, D6, D12, D5 · MODE D2 · SHIFT D3 | A4, A2 (a confirmar), D13 (ainda não soldados) |
 | **2** | **EJDeck** | `6P6B` | 6: A0–A5 | 6 macros: D2–D7 · MODE D8 · SHIFT D9 | D10, D11, D12 |
@@ -27,9 +27,16 @@ Os dois decks usam o mesmo firmware. O modelo é escolhido na compilação com `
 
 ```
 EJ-DECK/
-├── app/                  App do PC (Python + Tkinter)
-│   ├── ejdeck.py         Janela, perfis, macros, bandeja do sistema
+├── app/                  App do PC (Python + PySide6, Windows e Linux)
+│   ├── ejdeck.py         Janela, páginas, gaveta de ação, bandeja e execução das ações
+│   ├── widgets.py        Tema, pots e botões desenhados, pop-up
+│   ├── deck.py           Serial, protocolo v1/v2, calibração, camadas, avrdude
+│   ├── dados.py          Perfis, ações e configurações em JSON (e migração do app antigo)
+│   ├── sistema.py        Volume, teclas, programas e início com o PC por sistema
+│   ├── icones.py         Ícones (os mesmos das telas do design)
 │   └── icon.ico
+├── tests/                Testes do núcleo (python -m unittest discover tests)
+├── packaging/linux/      Regra udev para a porta e o /dev/uinput
 ├── firmware/
 │   ├── EJDECK/EJDECK.ino Firmware v2: um sketch para os dois modelos
 │   └── build/modeloN/    .hex compilados (não versionado)
@@ -43,11 +50,15 @@ EJ-DECK/
 
 ### Requisitos
 
-Windows com Python 3. A troca de volume por programa usa `pycaw`, que só existe no Windows.
+Python 3.10+ no Windows ou no Linux (testado no Fedora KDE). A interface é PySide6.
 
 ```bash
-pip install pyserial keyboard comtypes pycaw pystray pillow
+pip install -r requirements.txt
 ```
+
+- **Windows:** volume com `pycaw` e teclas com `keyboard`.
+- **Linux:** volume com `pulsectl` (PipeWire/PulseAudio) e teclas com `evdev` pelo `/dev/uinput`, que funciona no Wayland. Para abrir a porta do deck e o teclado virtual sem sudo, use **Configurações > Instalar permissões**: o app instala `packaging/linux/60-ejdeck.rules` com `pkexec`.
+- **Gravar firmware:** usa `avrdude/avrdude` (ou `avrdude.exe` + `avrdude.conf`) ao lado do app e, se não achar, o `avrdude` do sistema (`sudo dnf install avrdude`).
 
 ### Rodar
 
@@ -55,17 +66,28 @@ pip install pyserial keyboard comtypes pycaw pystray pillow
 python app/ejdeck.py
 ```
 
-> ⚠️ O `ejdeck.py` importa `deck.py` (`ArduinoInterface`, `PROFILE_DIR`, `get_resource_path`, `gravar_hex`), mas esse arquivo não está no repositório. Sem ele o app não abre. Ver [Pendências](#pendências).
+`--bandeja` abre escondido na bandeja (é o que o "Iniciar com o PC" usa). No Linux com Wayland o app roda pelo XWayland, porque o Wayland não deixa o app pôr o pop-up no canto da tela.
+
+### Testes
+
+```bash
+python -m unittest discover tests
+```
 
 ### Como funciona
 
-- **Modos e Shift:** o botão MODE alterna entre os modos **Volume** (modo 0, chamado `deej` no código) e **Edição** (modo 1, `color` no código). Segurar SHIFT abre a variante Shift de cada modo. São 4 combinações por perfil.
-- **Pots:** no modo Volume, cada pot controla o volume geral, o microfone ou um programa. No modo Edição, cada pot faz uma ação de editor (Resolve, Premiere, Photoshop, navegador, Windows), girando para um lado ou para o outro.
-- **Botões:** cada botão dispara um atalho de teclado, com um atalho diferente quando o SHIFT está segurado. Os padrões são F15 a F23 e Shift+F15 a Shift+F23.
-- **Perfis:** guardam tudo isso em JSON (pasta `PROFILE_DIR`). O último perfil usado abre sozinho.
-- **Bandeja:** o app fica na bandeja do sistema, com as opções Abrir, Perfis e Sair.
-- **Calibrar pots:** grava o mínimo e o máximo de cada pot para aquele aparelho.
-- **Gravar firmware:** grava um `.hex` no deck conectado usando o avrdude.
+- **Camadas:** cada perfil tem 4. O MODE avança uma camada e SHIFT + MODE volta uma. Os LEDs 1 e 2 mostram a camada em binário (camada 1 = os dois apagados, 2 = LED 1, 3 = LED 2, 4 = os dois). O LED SHIFT acende enquanto o SHIFT está segurado. No firmware v1 a camada aparece só na tela, porque os LEDs dele são do firmware.
+- **SHIFT segurado:** trava os pots. Dá para reposicionar um pot sem mudar volume nem disparar atalho.
+- **Ações:** cada pot e botão de cada camada aponta para uma ação (nome, ícone e tipo).
+  - Botões: atalho de teclado, abrir programa, digitar texto (pela área de transferência, para os acentos saírem certos) e mutar o microfone.
+  - Pots: volume (geral, microfone, um programa ou, no Windows, o app em foco) e atalhos de editor, um para cada sentido de giro.
+  - Há ações prontas e o usuário cria as suas.
+- **Pop-up:** cada vínculo pode mostrar uma notificação no canto da tela, se "Permitir notificações" estiver ligado.
+- **Perfis:** cada perfil pertence a um modelo de deck. Ficam em `ejdeck.json` na pasta `C:/EJDeck` (Windows) ou `~/.ejdeck` (Linux). Na primeira vez, o app importa os perfis do app antigo dessa pasta sem apagá-los.
+- **Modelo:** vem do ID do firmware v2 ou, no v1, da contagem de pots e botões. A tela desenha o deck conectado.
+- **Calibrar pots:** grava o mínimo e o máximo de cada pot para aquele aparelho (pelo número de série do USB). Um pot que não se move fica na faixa padrão e é avisado, sem bloquear a calibração dos outros.
+- **v1:** o app faz o debounce dos botões (25 ms) e a zona morta das pontas, que o firmware v1 não faz.
+- **Gravar firmware:** grava o `.hex` do modelo conectado (`firmware/build/modeloN/`). Tenta o bootloader novo (115200) e depois o antigo (57600).
 
 ## Firmware (`firmware/EJDECK/`)
 
@@ -113,7 +135,7 @@ Nanos com bootloader antigo precisam de `-b arduino:avr:nano:cpu=atmega328old`.
 | Nano → PC | `ID:EJDECK;V:2;MODELO:4P9B;P:4;B:11;L:3` | Ao ligar e ao receber `?` |
 | Nano → PC | `P:pot1,...;B:btn1,...` | A cada mudança |
 | PC → Nano | `?` | Pede o ID e o estado |
-| PC → Nano | `L:1,0,0` | Acende os LEDs (modo 0, modo 1, shift) |
+| PC → Nano | `L:1,0,0` | Acende os LEDs (bit 0 da camada, bit 1 da camada, shift) |
 | Nano → PC | `ERR:<comando>` | Comando desconhecido |
 
 - **Pots:** valores crus de 0 a 1023, sem calibração (a calibração é feita no app).
@@ -138,6 +160,5 @@ Guardado só como referência. Não use em placas novas.
 
 ## Pendências
 
-- `app/deck.py` não está no repositório. O `ejdeck.py` depende dele, e só existe o `.pyc` em `app/__pycache__/`.
+- Empacotamento: falta o PyInstaller (`.exe` no Windows, AppImage no Linux) com o avrdude e os `.hex` dentro.
 - LEDs do LauraDeck: ainda não soldados. O pino A2 precisa ser confirmado.
-- O app ainda tem o layout antigo em abas. As telas novas existem só no design.
