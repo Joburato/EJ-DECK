@@ -15,7 +15,7 @@ Um sketch para os dois modelos. O firmware só lê o hardware; modo, shift, cali
 | `MODELO` | Placa | Pots | Botões (macros + MODE + SHIFT) | LEDs (modo 0, modo 1, shift) |
 |---|---|---|---|---|
 | 1 | EJDECK original | A0–A5 | D2–D7, MODE D8, SHIFT D9 | D10, D11, D12 |
-| 2 | LauraDeck | A0, A1, A3, A5 (invertidos) | D11, D10, D8, D7, D9, D4, D6, D12, D5, MODE D2, SHIFT D3 | A4, A2 (a confirmar), D13 |
+| 2 | LauraDeck | A0, A1, A3, A5 (invertidos) | D11, D10, D8, D7, D9, D4, D6, D12, D5, MODE D2, SHIFT D3 | A4, A2 (a confirmar), D13 — LEDs ainda não soldados |
 
 Compilar (o `.hex` sai em `firmware/build/modeloN/`):
 

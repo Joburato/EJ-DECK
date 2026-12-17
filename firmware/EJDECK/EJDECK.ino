@@ -26,7 +26,7 @@ const byte LEDS[] = {10, 11, 12};
 const byte POTS[] = {A0, A1, A3, A5};  // pots 3 e 4 ressoldados em A3 e A5
 const bool INVERTE_POT[] = {true, true, true, true};  // diminuiam girando para a direita
 const byte BTNS[] = {11, 10, 8, 7, 9, 4, 6, 12, 5, 2, 3};  // D2 = MODE, D3 = SHIFT
-const byte LEDS[] = {A4, A2, 13};  // A2 a confirmar: o diagrama punha o LED 2 em A5, que virou pot
+const byte LEDS[] = {A4, A2, 13};  // LEDs ainda nao soldados. A2 a confirmar: o diagrama punha o LED 2 em A5, que virou pot
 #else
 #error "MODELO invalido"
 #endif
