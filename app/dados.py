@@ -319,6 +319,7 @@ def carregar(caminho=ARQ):
             n += 1
         os.replace(caminho, bak)
         return padrao(), tr("O arquivo de perfis estava corrompido ({erro}). Ele foi guardado em {bak}.", erro=e, bak=bak)
+    corrigir_nomes_padrao(dados)
     base = padrao()
     for k, v in base["config"].items():
         dados["config"].setdefault(k, v)
@@ -326,6 +327,25 @@ def carregar(caminho=ARQ):
     prontas = {a["id"] for a in base["acoes"]}
     dados["acoes"] = base["acoes"] + [a for a in dados["acoes"] if a["id"] not in prontas]
     return dados, None
+
+
+def corrigir_nomes_padrao(dados):
+    """Os nomes dos modelos já estiveram trocados (4P9B chamado de LauraDeck). Os perfis padrão criados com o nome
+    errado ("Padrão LauraDeck" num perfil 4P9B) passam a ter o nome certo, e tudo que aponta para eles acompanha.
+    Perfis com nome dado pela pessoa não mudam."""
+    padroes = {f"Padrão {n}" for n in MODELOS.values()}
+    troca = {n: f"Padrão {MODELOS[p['modelo']]}" for n, p in dados["perfis"].items()
+             if n in padroes and p["modelo"] in MODELOS and n != f"Padrão {MODELOS[p['modelo']]}"}
+    novos = set(troca.values())
+    if not troca or any(alvo in dados["perfis"] and alvo not in troca for alvo in novos) or len(novos) != len(troca):
+        return  # nada a fazer, ou o nome certo já é usado por outro perfil: não arrisca sobrescrever
+    dados["perfis"] = {troca.get(n, n): p for n, p in dados["perfis"].items()}
+    ativo = dados["config"]["perfilAtivo"]
+    for m, n in list(ativo.items()):
+        ativo[m] = troca.get(n, n)
+    for a in dados["acoes"]:
+        if a["tipo"] == "perfil" and a["valor"] in troca:
+            a["valor"] = troca[a["valor"]]
 
 
 def salvar(dados, caminho=ARQ):
@@ -413,7 +433,8 @@ def _acao_de_valor(dados, tipo, valor, nome, icone, extra=None):
 
 
 def modelo_antigo(antigo):
-    """Pot 5/6 configurado = EJDeck; botão 7+ com tecla fora do padrão (F15–F23) = LauraDeck; senão EJDeck.
+    """Pot 5/6 configurado = 6P6B (LauraDeck); botão 7+ com tecla fora do padrão (F15–F23) = 4P9B (EJDeck);
+    senão 6P6B, a placa de 6 pots do app antigo.
     O app antigo salvava os 9 botões com as teclas padrão em todo perfil, então só elas não decidem."""
     for chave in ("pot_programs_deej", "pot_programs_editor", "pot_programs_color"):
         if any(antigo.get(chave, {}).get(f"pot{i}") for i in (4, 5)):

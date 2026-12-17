@@ -28,8 +28,8 @@ LIMIAR = 0.004        # variação mínima do pot normalizado para contar como g
 MIN_CURSO = 100       # pot que varia menos que isso na calibração é tratado como parado
 BAUD = 115200
 
-MODELOS = {"4P9B": "LauraDeck", "6P6B": "EJDeck"}
-NUM_MODELO = {"4P9B": 1, "6P6B": 2}  # número do MODELO no firmware; o .hex fica em firmware/build/modeloN/
+MODELOS = {"4P9B": "EJDeck", "6P6B": "LauraDeck"}
+NUM_MODELO = {"4P9B": 2, "6P6B": 1}  # número do MODELO no firmware; o .hex fica em firmware/build/modeloN/
 
 
 def get_resource_path(rel):
@@ -391,7 +391,8 @@ def avrdude_cmd():
     """avrdude embutido (pasta avrdude/ ao lado do app) ou, se faltar, o do sistema."""
     exe = get_resource_path(os.path.join("avrdude", "avrdude.exe" if WINDOWS else "avrdude"))
     if os.path.exists(exe):
-        return [exe, "-C", get_resource_path(os.path.join("avrdude", "avrdude.conf"))]
+        conf = get_resource_path(os.path.join("avrdude", "avrdude.conf"))
+        return [exe, "-C", conf] if os.path.exists(conf) else [exe]  # o avrdude 8 tem a configuração embutida
     achado = shutil.which("avrdude")
     return [achado] if achado else None
 

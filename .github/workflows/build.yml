@@ -103,9 +103,12 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release download -R avrdudes/avrdude -p "*windows-x64.zip" -O avrdude.zip
-          unzip -q avrdude.zip -d avrdude_zip
+          7z x avrdude.zip -oavrdude_zip > /dev/null
           mkdir -p packaging/avrdude
-          cp "$(find avrdude_zip -name avrdude.exe | head -1)" "$(find avrdude_zip -name avrdude.conf | head -1)" packaging/avrdude/
+          cp "$(find avrdude_zip -name avrdude.exe | head -1)" packaging/avrdude/
+          conf="$(find avrdude_zip -name avrdude.conf | head -1)"
+          [ -n "$conf" ] && cp "$conf" packaging/avrdude/
+          ls packaging/avrdude
       - run: python -m PyInstaller --noconfirm packaging/ejdeck.spec
       - name: Instalador e zip
         shell: bash
