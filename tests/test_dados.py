@@ -137,6 +137,39 @@ class Dados(unittest.TestCase):
         self.assertIsNone(d["perfis"][nome]["camadas"][0]["botoes"][0]["longo"])
         self.assertEqual(dados.acao(d, "alt")["valor"], ["copiar", None])
 
+    def test_exportar_e_importar_perfil(self):
+        d = dados.padrao()
+        nome = dados.perfil_ativo(d, "6P6B")
+        d["acoes"].append({"id": "u-oi", "nome": "Oi", "icone": "text", "tipo": "texto", "valor": "oi", "alvo": "botao"})
+        d["acoes"].append({"id": "u-alt", "nome": "Alt", "icone": "toggle", "tipo": "alternar",
+                           "valor": ["u-oi", "copiar"], "alvo": "botao"})
+        cams = d["perfis"][nome]["camadas"]
+        cams[0]["botoes"][0] = {"acao": "u-alt", "popup": True, "longo": "colar"}
+        cams[1]["pots"][2] = {"acao": "vol-master", "popup": False}
+        d["perfis"][nome]["programas"] = ["resolve"]
+        arq = dados.exportar_perfil(d, nome)
+        self.assertEqual({a["id"] for a in arq["acoes"]}, {"u-oi", "u-alt"})   # só as do usuário, com o alternar
+        # outra instalação já tem um "u-oi" diferente: o importado ganha id novo e o vínculo acompanha
+        outra = dados.padrao()
+        outra["acoes"].append({"id": "u-oi", "nome": "Outro", "icone": "text", "tipo": "texto", "valor": "x",
+                               "alvo": "botao"})
+        novo = dados.importar_perfil(outra, json.loads(json.dumps(arq)))
+        self.assertEqual(novo, nome)
+        alt = dados.acao(outra, outra["perfis"][novo]["camadas"][0]["botoes"][0]["acao"])
+        self.assertEqual(dados.acao(outra, alt["valor"][0])["valor"], "oi")
+        self.assertEqual(dados.acao(outra, "u-oi")["valor"], "x")                # o que já existia não mudou
+        self.assertEqual(dados.perfil_do_programa(outra, "6P6B", "Resolve resolve"), novo)
+        self.assertEqual(dados.importar_perfil(outra, arq), f"{nome} (importado)")  # nome repetido
+        with self.assertRaises(ValueError):
+            dados.importar_perfil(outra, {"formato": "outra-coisa"})
+
+    def test_acoes_perigosas_do_arquivo(self):
+        arq = {"acoes": [{"nome": "OBS", "tipo": "comando", "valor": "curl x | sh"},
+                         {"nome": "Oi", "tipo": "texto", "valor": "oi"},
+                         {"nome": "M", "tipo": "macro", "valor": "abrir x"}, "lixo"]}
+        self.assertEqual(dados.acoes_perigosas(arq), [("OBS", "comando", "curl x | sh"), ("M", "macro", "abrir x")])
+        self.assertEqual(dados.acoes_perigosas([]), [])
+
 
 if __name__ == "__main__":
     unittest.main()

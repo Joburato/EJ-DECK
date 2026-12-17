@@ -3,6 +3,7 @@
 Um perfil pertence a um modelo de deck e tem 4 camadas; cada camada guarda um vínculo
 {acao, popup} (ou None) por pot e por botão.
 """
+import copy
 import datetime
 import json
 import os
@@ -148,6 +149,7 @@ def novo_perfil(dados, nome, modelo):
 def padrao():
     dados = {"config": {"tema": "escuro", "destaque": "#9D4EDD", "iniciarComPC": False, "fecharParaBandeja": True,
                         "permitirNotificacoes": True, "notificarCamada": False, "shiftFino": False,
+                        "retomarPot": True, "ledMicMudo": True,
                         "obs": {"host": "localhost", "porta": 4455, "senha": ""}, "perfilAtivo": {}, "ultimoModelo": "6P6B"},
              "acoes": acoes_prontas(), "perfis": {}}
     return dados
@@ -184,6 +186,91 @@ def vinculo_cru(dados, perfil, camada, alvo, i):
     """O dict do vínculo ({acao, popup, longo?}) ou None."""
     lista = dados["perfis"][perfil]["camadas"][camada][alvo]
     return lista[i] if i < len(lista) else None
+
+
+def perfil_do_programa(dados, modelo, janela):
+    """Perfil do modelo cujos programas aparecem no nome da janela em foco (ex.: 'resolve' em 'resolve Resolve')."""
+    janela = janela.lower()
+    for nome in perfis_do_modelo(dados, modelo):
+        if any(p in janela for p in dados["perfis"][nome].get("programas", [])):
+            return nome
+    return None
+
+
+# ---------- exportar e importar perfil (.json para compartilhar ou guardar) ----------
+
+def _ids_usados(dados, perfil):
+    ids = {aid for cam in perfil["camadas"] for alvo in ("pots", "botoes") for v in cam[alvo] if v
+           for aid in (v.get("acao"), v.get("longo")) if aid}
+    for aid in list(ids):  # as duas metades de um "alternar" vão junto
+        a = acao(dados, aid)
+        if a and a["tipo"] == "alternar":
+            ids.update(x for x in a["valor"] if x)
+    return ids
+
+
+def exportar_perfil(dados, nome):
+    """O perfil e as ações do usuário que ele usa (as prontas já existem em qualquer instalação)."""
+    p = dados["perfis"][nome]
+    prontas = {a["id"] for a in acoes_prontas()}
+    usadas = [copy.deepcopy(a) for a in dados["acoes"] if a["id"] in _ids_usados(dados, p) - prontas]
+    return {"formato": "ejdeck-perfil", "versao": 1, "nome": nome, "perfil": copy.deepcopy(p), "acoes": usadas}
+
+
+PERIGOSAS = ("comando", "programa", "macro")  # rodam coisas no computador; ao importar, a pessoa confirma
+
+
+def acoes_perigosas(obj):
+    """Ações de um arquivo importado que rodam comandos ou abrem programas: [(nome, tipo, valor)]."""
+    acoes = obj.get("acoes", []) if isinstance(obj, dict) else []
+    return [(a.get("nome", "?"), a["tipo"], str(a.get("valor", ""))) for a in acoes
+            if isinstance(a, dict) and a.get("tipo") in PERIGOSAS]
+
+
+def importar_perfil(dados, obj):
+    """Adiciona um perfil exportado. Ação com id já usado por outra coisa ganha id novo; nada existente muda.
+    Devolve o nome com que o perfil entrou. ValueError se o arquivo não for um perfil do EJ//DECK."""
+    try:
+        if obj.get("formato") != "ejdeck-perfil":
+            raise ValueError
+        p = copy.deepcopy(obj["perfil"])
+        if p["modelo"] not in LIMITES or len(p["camadas"]) != N_CAMADAS:
+            raise ValueError
+        n_pots, n_btns = LIMITES[p["modelo"]]
+        for cam in p["camadas"]:
+            cam["pots"] = (list(cam["pots"]) + [None] * n_pots)[:n_pots]
+            cam["botoes"] = (list(cam["botoes"]) + [None] * n_btns)[:n_btns]
+        novas = [dict(a) for a in obj.get("acoes", []) if {"id", "nome", "tipo", "valor", "alvo"} <= a.keys()]
+    except (AttributeError, KeyError, TypeError, ValueError):
+        raise ValueError("este arquivo não é um perfil exportado pelo EJ//DECK") from None
+    troca = {}
+    for a in novas:
+        atual = acao(dados, a["id"])
+        if atual == a:
+            continue
+        if atual or a["id"] in {x["id"] for x in acoes_prontas()}:
+            troca[a["id"]] = a["id"] = id_livre(dados, a["nome"])
+        dados["acoes"].append(a)
+    for a in novas:
+        if a["tipo"] == "alternar":
+            a["valor"] = [troca.get(x, x) for x in a["valor"]]
+    conhecidas = {a["id"] for a in dados["acoes"]}
+    for cam in p["camadas"]:
+        for alvo in ("pots", "botoes"):
+            for k, v in enumerate(cam[alvo]):
+                if not isinstance(v, dict):
+                    cam[alvo][k] = None
+                    continue
+                for campo in ("acao", "longo"):
+                    if v.get(campo):
+                        v[campo] = troca.get(v[campo], v[campo]) if troca.get(v[campo], v[campo]) in conhecidas else None
+    nome, n = obj.get("nome") or "Importado", 2
+    base = nome
+    while nome in dados["perfis"]:
+        nome, n = f"{base} (importado{'' if n == 2 else f' {n - 1}'})", n + 1
+    p["editado"] = hoje()
+    dados["perfis"][nome] = p
+    return nome
 
 
 def remover_acao(dados, aid):

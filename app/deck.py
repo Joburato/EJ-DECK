@@ -125,9 +125,10 @@ class Camadas:
         self._mode, self.shift = mode, shift
         return mudou
 
-    def leds(self):
+    def leds(self, led_shift=None):
+        """led_shift força o 3º LED (o app pisca ele quando o microfone está mudo)."""
         c = self.camada
-        return f"L:{c & 1},{(c >> 1) & 1},{int(self.shift)}"
+        return f"L:{c & 1},{(c >> 1) & 1},{int(self.shift if led_shift is None else led_shift)}"
 
 
 # ---------- calibração por aparelho ----------
@@ -187,6 +188,7 @@ class Deck:
         self.apertados = []       # índices de macros que acabaram de ser apertados
         self.cal = None
         self.erro = None          # última falha ao abrir uma porta (ex.: sem permissão no Linux)
+        self.led_shift = None     # None = o LED SHIFT segue o botão; True/False = o app manda (pisca com mic mudo)
         self._cal_ativa = None    # [mins, maxs] durante a calibração
         self._recusadas = set()   # portas que não responderam como deck: só testa de novo se forem replugadas
         self._pausado = threading.Event()
@@ -332,7 +334,7 @@ class Deck:
         """Só o v2 ouve o PC; no v1 os LEDs são do firmware."""
         if self.ser and self.info and self.info["versao"] >= 2:
             try:
-                self.ser.write((self.camadas.leds() + "\n").encode())
+                self.ser.write((self.camadas.leds(self.led_shift) + "\n").encode())
             except (serial.SerialException, OSError):
                 pass
 

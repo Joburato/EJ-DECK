@@ -184,6 +184,13 @@ if WINDOWS:
             _falhou(f"Listar programas: {e}")
             return []
 
+    def mic_mudo():
+        try:
+            from pycaw.pycaw import AudioUtilities
+            return bool(_endpoint(AudioUtilities.GetMicrophone()).GetMute())
+        except Exception:
+            return None
+
     def alternar_mudo_mic():
         try:
             from pycaw.pycaw import AudioUtilities
@@ -282,6 +289,10 @@ else:
                     nomes.add(b)
             return sorted(nomes)
         return _com_pulse(f, "Listar programas") or []
+
+    def mic_mudo():
+        return _com_pulse(lambda pa: bool(pa.get_source_by_name(pa.server_info().default_source_name).mute),
+                          "Ler microfone")
 
     def alternar_mudo_mic():
         def f(pa):

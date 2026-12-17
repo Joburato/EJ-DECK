@@ -98,6 +98,13 @@ python -m unittest discover tests
     - velocidade do mouse, com trava no meio (Linux: só no KDE, vale até reiniciar a sessão; Windows: a velocidade do ponteiro).
   - Há ações prontas e o usuário cria as suas.
 - **Pop-up:** cada vínculo pode mostrar uma notificação no canto da tela, se "Permitir notificações" estiver ligado.
+- **Perfil pelo programa:** cada perfil pode ter uma lista de programas (ícone de janela no cartão do perfil). Quando um deles entra em foco o perfil é ativado, e quando sai volta o perfil escolhido à mão. No Windows o app lê o programa da janela da frente; no KDE um script do KWin avisa o app por D-Bus (carregado só se algum perfil tiver programas e removido ao sair). Outros ambientes Linux não são suportados.
+- **Retomar o pot sem pulo:** ao voltar para uma camada, o pot que está longe do valor que tinha nela só volta a agir quando passa por esse valor (pode desligar em Configurações).
+- **LED SHIFT:** pisca enquanto o microfone está mudo (firmware v2; pode desligar em Configurações).
+- **Modo teste** (botão na tela Deck): mostra o valor bruto de cada pot (0–1023) e os botões apertados, sem executar nada. Bom para achar solda ruim.
+- **Arrastar:** arraste um botão (ou pot) desenhado sobre outro para trocar as ações deles. **Desfazer** (botão ou Ctrl+Z) volta a última mudança de ação.
+- **Exportar/Importar:** cada perfil vira um `.json` com as ações que você criou e que ele usa. Ao importar, nada do que já existe é trocado.
+- **Bandeja:** mostra o perfil e a camada atuais, troca de camada e de perfil.
 - **Perfis:** cada perfil pertence a um modelo de deck. Ficam em `ejdeck.json` na pasta `C:/EJDeck` (Windows) ou `~/.ejdeck` (Linux). Na primeira vez, o app importa os perfis do app antigo dessa pasta sem apagá-los.
 - **Modelo:** vem do ID do firmware v2 ou, no v1, da contagem de pots e botões. A tela desenha o deck conectado.
 - **Calibrar pots:** grava o mínimo e o máximo de cada pot para aquele aparelho (pelo número de série do USB). Um pot que não se move fica na faixa padrão e é avisado, sem bloquear a calibração dos outros.

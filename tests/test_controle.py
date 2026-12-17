@@ -11,7 +11,8 @@ import dados  # noqa: E402
 import ejdeck  # noqa: E402
 
 METODOS = ("estado", "girar", "apertar", "soltar", "_segurou", "_disparar", "executar", "_macro", "_colar",
-           "_trocar_perfil_por_acao", "ir_para_camada", "trocar_perfil", "notificar")
+           "_trocar_perfil_por_acao", "ir_para_camada", "trocar_perfil", "notificar", "_foco_mudou", "_aplicar_foco",
+           "trocar_vinculos", "guardar_para_desfazer", "desfazer")
 
 
 class JanelaFalsa:
@@ -24,7 +25,9 @@ class JanelaFalsa:
         dados.novo_perfil(d, "Outro", "6P6B")
         self.camada_hw = self.vista = 0
         self.ultimos, self.btns_antes, self.segurando, self.alternancias = [], [], {}, {}
-        self.aplicados, self.acumulado = {}, {}
+        self.aplicados, self.acumulado, self.memoria, self.travados, self.historico = {}, {}, {}, {}, []
+        self.modo_teste, self.auto = False, False
+        self.perfil_manual = self.perfil
         self.agendados, self.popups = [], []
         self.deck = mock.Mock(calibrando=False)
         self.pg_deck = mock.Mock()
@@ -41,6 +44,9 @@ class JanelaFalsa:
 
     def salvar(self):
         pass
+
+    def isActiveWindow(self):
+        return False
 
     def atualizar_tudo(self, paginas=None):
         pass
@@ -135,6 +141,28 @@ class Pots(Base):
         bri.assert_called_once_with(0.8)
         mou.assert_called_once_with(0.5)
 
+    def test_retomada_suave_so_age_depois_de_cruzar(self):
+        self.girar()                                        # camada 1: master fica em 0,8
+        self.j.estado(snap([0.3, 0.7, 0.5, 0.5, 0.5, 0.5], camada=1))   # vai para a camada 2 e mexe o pot lá
+        self.j.estado(snap([0.3, 0.7, 0.5, 0.5, 0.5, 0.5], camada=0))   # volta: pot em 0,3, valor era 0,8
+        self.vol.reset_mock()
+        self.j.estado(snap([0.6, 0.7, 0.5, 0.5, 0.5, 0.5]))
+        self.vol.assert_not_called()                        # ainda abaixo de 0,8: não pula o volume
+        self.j.estado(snap([0.85, 0.7, 0.5, 0.5, 0.5, 0.5]))
+        self.vol.assert_called_once_with("master", 0.85)    # cruzou 0,8: assumiu
+        self.j.cfg["retomarPot"] = False
+        self.j.estado(snap([0.2, 0.7, 0.5, 0.5, 0.5, 0.5], camada=1))
+        self.j.estado(snap([0.2, 0.7, 0.5, 0.5, 0.5, 0.5], camada=0))
+        self.j.estado(snap([0.3, 0.7, 0.5, 0.5, 0.5, 0.5]))
+        self.vol.assert_called_with("master", 0.3)          # desligado: segue o pot na hora
+
+    def test_modo_teste_nao_executa_nada(self):
+        self.j.modo_teste = True
+        self.j.ligar(0, "botoes", 0, "copiar")
+        self.j.estado(snap([0.9] * 6, apertados=[0], btns=[True] + [False] * 5))
+        self.vol.assert_not_called()
+        self.tecla.assert_not_called()
+
     def test_troca_de_camada_nao_pula_o_volume(self):
         self.girar(camada=1)                                # pot já estava em outra posição na camada nova
         self.vol.assert_not_called()
@@ -194,6 +222,30 @@ class Botoes(Base):
         self.assertEqual(self.j.agendados[0][0], 40)
         self.j.rodar_agendados()
         self.assertEqual([c.args[0] for c in self.tecla.call_args_list], ["ctrl+a", "ctrl+c"])
+
+    def test_perfil_pelo_programa_e_volta(self):
+        self.j.dados["perfis"]["Outro"]["programas"] = ["resolve"]
+        inicial = self.j.perfil
+        ativa = [True]
+        self.j.isActiveWindow = lambda: ativa[0]
+        self.j._foco_mudou("resolve Resolve")               # o KWin avisa enquanto a janela do app ainda parece ativa
+        ativa[0] = False                                    # ...e ela só perde o foco logo depois
+        self.j.rodar_agendados()
+        self.assertEqual(self.j.perfil, "Outro")
+        self.j._foco_mudou("firefox firefox")               # saiu do Resolve: volta ao perfil escolhido à mão
+        self.j.rodar_agendados()
+        self.assertEqual(self.j.perfil, inicial)
+
+    def test_arrastar_troca_e_desfazer_volta(self):
+        self.j.ligar(0, "botoes", 0, "copiar")
+        self.j.ligar(0, "botoes", 1, "colar")
+        self.j.trocar_vinculos("botoes", 0, 1)
+        cam = self.j.dados["perfis"][self.j.perfil]["camadas"][0]["botoes"]
+        self.assertEqual((cam[0]["acao"], cam[1]["acao"]), ("colar", "copiar"))
+        self.j.desfazer()
+        cam = self.j.dados["perfis"][self.j.perfil]["camadas"][0]["botoes"]
+        self.assertEqual((cam[0]["acao"], cam[1]["acao"]), ("copiar", "colar"))
+        self.assertEqual(self.j.historico, [])
 
     def test_obs(self):
         self.j.ligar(0, "botoes", 0, "obs-togglerecord")

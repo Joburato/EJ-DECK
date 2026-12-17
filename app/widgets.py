@@ -1,8 +1,9 @@
 """Tema, ícones e os widgets desenhados à mão do EJ//DECK (medidas em design/handoff/DESIGN.md)."""
 import math
 
-from PySide6.QtCore import QByteArray, QEasingCurve, QPoint, QPointF, QPropertyAnimation, QRectF, QSize, Qt, QTimer, Signal
-from PySide6.QtGui import (QBrush, QColor, QFont, QGuiApplication, QLinearGradient, QPainter, QPen,
+from PySide6.QtCore import (QByteArray, QEasingCurve, QMimeData, QPoint, QPointF, QPropertyAnimation, QRectF, QSize, Qt,
+                            QTimer, Signal)
+from PySide6.QtGui import (QBrush, QColor, QDrag, QFont, QGuiApplication, QLinearGradient, QPainter, QPen,
                            QPixmap)
 from PySide6.QtSvg import QSvgRenderer
 from PySide6.QtWidgets import (QAbstractButton, QApplication, QFrame, QGraphicsDropShadowEffect, QLabel, QWidget)
@@ -82,6 +83,7 @@ def qss():
                    min-height: 36px; font-size: 13px; font-weight: 600; }}
     QPushButton:hover {{ border-color: {t['accent']}; }}
     QPushButton:disabled {{ color: {t['text3']}; }}
+    QPushButton:checked {{ background: {t['accentSoft']}; border: 1px solid {t['accent']}; }}
     QPushButton[k="primario"] {{ background: {t['primary']}; border: none; color: white; }}
     QPushButton[k="primario"]:hover {{ background: {misturar(t['primary'], '#FFFFFF', 0.85)}; }}
     QPushButton[k="icone"] {{ background: transparent; border: none; padding: 0; min-height: 28px; min-width: 28px; }}
@@ -233,13 +235,62 @@ class LinhaCamada(QAbstractButton):
             p.drawEllipse(QPointF(184, 22), 3.5, 3.5)
 
 
-class Pot(QAbstractButton):
+MIME = "application/x-ejdeck"
+
+
+class Arrastavel(QAbstractButton):
+    """Pot e botão desenhados: clicar abre a gaveta; arrastar sobre outro do mesmo tipo chama
+    ao_soltar(origem, destino), que troca as ações dos dois."""
+
+    def __init__(self, tipo, parent=None):
+        super().__init__(parent)
+        self.tipo, self.indice, self.ao_soltar, self._inicio = tipo, None, None, None
+        self.setAcceptDrops(True)
+
+    def mousePressEvent(self, e):
+        self._inicio = e.position()
+        super().mousePressEvent(e)
+
+    def mouseMoveEvent(self, e):
+        if self._inicio is not None and self.ao_soltar and (e.position() - self._inicio).manhattanLength() > 12:
+            self._inicio = None
+            self.setDown(False)  # virou arrasto: não é mais um clique
+            mime = QMimeData()
+            mime.setData(MIME, f"{self.tipo}:{self.indice}".encode())
+            arrasto = QDrag(self)
+            arrasto.setMimeData(mime)
+            arrasto.setPixmap(self.grab())
+            arrasto.setHotSpot(e.position().toPoint())
+            arrasto.exec(Qt.MoveAction)
+            return
+        super().mouseMoveEvent(e)
+
+    def _origem(self, e):
+        if e.mimeData().hasFormat(MIME):
+            tipo, i = bytes(e.mimeData().data(MIME)).decode().split(":")
+            if tipo == self.tipo and int(i) != self.indice:
+                return int(i)
+        return None
+
+    def dragEnterEvent(self, e):
+        if self._origem(e) is not None:
+            e.acceptProposedAction()
+
+    def dropEvent(self, e):
+        origem = self._origem(e)
+        if origem is not None:
+            e.acceptProposedAction()
+            self.ao_soltar(origem, self.indice)
+
+
+class Pot(Arrastavel):
     """Pot desenhado: anel de 76 px (270° a partir de 135°), corpo de 54 px, ponto do valor, nome e %."""
     L, A = 116, 150
 
     def __init__(self, parent=None):
-        super().__init__(parent)
+        super().__init__("pots", parent)
         self.setFixedSize(self.L, self.A)
+        self.bruto = None  # modo teste: valor cru que chega do deck (0–1023)
         self.setCursor(Qt.PointingHandCursor)
         self.valor = 0.0
         self.nome, self.ic = "Livre", None
@@ -287,14 +338,15 @@ class Pot(QAbstractButton):
         p.drawText(QRectF(x0 + (18 if self.ic else 0), 90, w, 20), Qt.AlignVCenter, texto)
         p.setFont(fonte(11))
         p.setPen(QColor("#8A8A94"))
-        p.drawText(QRectF(0, 114, self.L, 18), Qt.AlignCenter, f"{round(self.valor * 100)}%")
+        pct = f"{round(self.valor * 100)}%"
+        p.drawText(QRectF(0, 114, self.L, 18), Qt.AlignCenter, pct if self.bruto is None else f"bruto {self.bruto} · {pct}")
 
 
-class BotaoDeck(QAbstractButton):
+class BotaoDeck(Arrastavel):
     """Botão físico desenhado: quadrado com tampa, ícone da ação e nome embaixo."""
 
     def __init__(self, lado, parent=None):
-        super().__init__(parent)
+        super().__init__("botoes", parent)
         self.lado = lado
         self.setFixedSize(max(lado + 22, 104), lado + 30)
         self.setCursor(Qt.PointingHandCursor)

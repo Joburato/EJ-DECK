@@ -14,7 +14,7 @@ if sys.platform.startswith("linux") and os.environ.get("WAYLAND_DISPLAY") and "Q
     os.environ["QT_QPA_PLATFORM"] = "xcb;wayland"  # o Wayland não deixa o app pôr o pop-up no canto da tela
 
 from PySide6.QtCore import QEvent, QLockFile, QObject, Qt, QTimer, QUrl, Signal
-from PySide6.QtGui import QActionGroup, QColor, QDesktopServices, QGuiApplication, QIcon, QKeySequence
+from PySide6.QtGui import QActionGroup, QColor, QDesktopServices, QGuiApplication, QIcon, QKeySequence, QShortcut
 from PySide6.QtWidgets import (QAbstractButton, QApplication, QButtonGroup, QComboBox, QFileDialog, QFrame, QGraphicsOpacityEffect,
                                QGridLayout, QHBoxLayout, QInputDialog, QLabel, QLineEdit, QMainWindow, QMenu,
                                QMessageBox, QPlainTextEdit, QPushButton, QScrollArea, QStackedWidget, QSystemTrayIcon,
@@ -24,6 +24,7 @@ import dados as D
 import deck as dk
 import sistema
 import widgets as W
+from foco import Foco
 from obs import OBS, dados_da_acao
 from widgets import T, com_icone, rotulo
 
@@ -40,7 +41,7 @@ SUBTITULO = ("Clique num pot ou botão para escolher a ação. MODE avança a ca
 
 def foto(d):
     """Cópia do estado do deck para atravessar da thread da serial para a da interface."""
-    return {"info": dict(d.info) if d.info else None, "pots": list(d.pots), "btns": list(d.btns),
+    return {"info": dict(d.info) if d.info else None, "pots": list(d.pots), "raw": list(d.raw), "btns": list(d.btns),
             "apertados": list(d.apertados), "camada": d.camadas.camada, "shift": d.camadas.shift}
 
 
@@ -244,6 +245,12 @@ class Janela(QMainWindow):
         self.alternancias = {}  # (perfil, camada, botão) -> 0/1: qual metade do "alternar" vem agora
         self.aplicados = {}     # pot -> último valor mandado ao sistema (o modo fino parte dele)
         self.acumulado = {}     # pot -> giro ainda não convertido em passo, no modo fino
+        self.memoria = {}       # (perfil, camada, pot) -> último valor aplicado, para retomar o pot sem pulo
+        self.travados = {}      # pot -> valor que ele precisa cruzar para voltar a agir (retomada suave)
+        self.historico = []     # (perfil, camadas) antes de cada mudança de vínculo, para o Desfazer
+        self.modo_teste = False
+        self.perfil_manual, self.auto = self.perfil, False  # perfil escolhido à mão e se o atual veio do foco
+        self.fase_led = False
         self.popup = W.PopupAcao()
         self.obs = OBS(self.cfg["obs"])
         self.obs.erro.connect(self._erro)
@@ -274,8 +281,14 @@ class Janela(QMainWindow):
         QGuiApplication.styleHints().colorSchemeChanged.connect(
             lambda _: self.cfg["tema"] == "sistema" and self.aplicar_tema())
         QTimer(self, interval=2000, timeout=self.atualizar_status).start()  # mostra erro de permissão da porta
+        QTimer(self, interval=600, timeout=self._led_mic).start()
+        QShortcut(QKeySequence.Undo, self, activated=self.desfazer)
+        self.foco = Foco()
+        self.foco.mudou.connect(self._foco_mudou)
+        QApplication.instance().aboutToQuit.connect(self.foco.desligar)  # qualquer saída tira o script do KWin
         self.atualizar_tudo()
         self.deck = dk.Deck(lambda ev, d: self.ponte.evento.emit(ev, foto(d)))
+        self.atualizar_foco()
 
     # ---------- lateral ----------
     def _lateral(self):
@@ -410,12 +423,82 @@ class Janela(QMainWindow):
     def salvar(self):
         D.salvar(self.dados)
 
-    def trocar_perfil(self, nome):
+    def trocar_perfil(self, nome, manual=True):
+        if manual:  # escolha da pessoa: é para onde o app volta quando o programa do perfil automático sai de foco
+            self.perfil_manual, self.auto = nome, False
         self.cfg["perfilAtivo"][self.modelo] = nome
         self.perfil = nome
-        self.ultimos = []
+        self.ultimos, self.aplicados, self.acumulado = [], {}, {}
         self.salvar()
         self.atualizar_tudo()
+
+    # ---------- perfil pelo programa em foco ----------
+    def atualizar_foco(self):
+        """Só observa o foco (e só carrega o script do KWin) se algum perfil tiver programas."""
+        if any(p.get("programas") for p in self.dados["perfis"].values()):
+            self.foco.ligar()
+            if getattr(self, "janela_em_foco", None):  # programas mudaram: vale já para o programa em foco
+                self._aplicar_foco()
+        else:
+            self.foco.desligar()
+
+    def _foco_mudou(self, janela):
+        # o KWin avisa antes de a janela do EJ//DECK (XWayland) saber que perdeu o foco: decide um pouco depois
+        self.janela_em_foco = janela
+        self._agendar(300, self._aplicar_foco)
+
+    def _aplicar_foco(self):
+        if self.isActiveWindow():  # a própria janela do EJ//DECK: editar não pode trocar o perfil
+            return
+        alvo = D.perfil_do_programa(self.dados, self.modelo, self.janela_em_foco)
+        if alvo and alvo != self.perfil:
+            if not self.auto:
+                self.perfil_manual = self.perfil
+            self.trocar_perfil(alvo, manual=False)
+            self.auto = True
+            self.notificar({"nome": f"Perfil {alvo}", "icone": "folder"}, "Pelo programa em foco")
+        elif not alvo and self.auto and self.perfil_manual in self.dados["perfis"]:
+            self.trocar_perfil(self.perfil_manual)
+
+    # ---------- desfazer e arrastar ----------
+    def guardar_para_desfazer(self):
+        self.historico = (self.historico + [(self.perfil, copy.deepcopy(self.dados["perfis"][self.perfil]["camadas"]))])[-30:]
+
+    def desfazer(self):
+        while self.historico:
+            perfil, camadas = self.historico.pop()
+            if perfil in self.dados["perfis"]:
+                self.dados["perfis"][perfil]["camadas"] = camadas
+                self.salvar()
+                if perfil != self.perfil:
+                    self.trocar_perfil(perfil)
+                self.atualizar_tudo()
+                self.notificar({"nome": "Desfeito", "icone": "undo"}, f"Última mudança em {perfil}")
+                return
+
+    def trocar_vinculos(self, alvo, a, b):
+        """Arrastar um botão (ou pot) desenhado sobre outro troca as ações deles na camada vista."""
+        if a == b:
+            return
+        self.guardar_para_desfazer()
+        p = self.dados["perfis"][self.perfil]
+        lista = p["camadas"][self.vista][alvo]
+        lista[a], lista[b] = lista[b], lista[a]
+        p["editado"] = D.hoje()
+        self.salvar()
+        self.atualizar_tudo([self.pg_deck])
+
+    # ---------- LED SHIFT piscando com o microfone mudo ----------
+    def _led_mic(self):
+        if not (self.info and self.info["versao"] >= 2):
+            return
+        led = None
+        if self.cfg["ledMicMudo"] and sistema.mic_mudo():
+            self.fase_led = not self.fase_led
+            led = self.fase_led
+        if led != self.deck.led_shift:
+            self.deck.led_shift = led
+            self.deck.enviar_leds()
 
     # ---------- deck ----------
     def ao_evento(self, ev, snap):
@@ -437,6 +520,11 @@ class Janela(QMainWindow):
 
     def estado(self, s):
         cam = s["camada"]
+        if self.modo_teste:  # mostra tudo, não executa nada
+            self.camada_hw = self.vista = cam
+            self.btns_antes, self.ultimos = s["btns"][:-2], list(s["pots"])
+            self.pg_deck.ao_vivo(s)
+            return
         if cam != self.camada_hw:
             self.camada_hw = self.vista = cam
             self.ultimos, self.aplicados, self.acumulado = [], {}, {}
@@ -453,6 +541,10 @@ class Janela(QMainWindow):
             self.soltar(i)
         if len(self.ultimos) != len(s["pots"]):
             self.ultimos = list(s["pots"])  # primeira leitura da camada: só guarda a posição
+            # retomada suave: o pot que está longe do valor que tinha nesta camada só volta a agir ao passar por ele
+            self.travados = {i: m for i, v in enumerate(self.ultimos)
+                             if self.cfg["retomarPot"] and (m := self.memoria.get((self.perfil, cam, i))) is not None
+                             and abs(v - m) > 0.03}
         for i, v in enumerate(s["pots"]):
             antes = self.ultimos[i]
             if abs(v - antes) < dk.LIMIAR:
@@ -519,8 +611,15 @@ class Janela(QMainWindow):
                     sistema.pressionar(a["valor"][0 if direita else 1])
             valor = v
         else:
+            if i in self.travados:
+                alvo = self.travados[i]
+                if (antes - alvo) * (v - alvo) > 0 and abs(v - alvo) > 0.02:  # ainda não cruzou
+                    if pop:
+                        self.notificar(a, f"Pot {i + 1} · gire até {round(alvo * 100)}% para assumir", alvo)
+                    return
+                del self.travados[i]
             valor = dk.fino(self.aplicados.get(i, antes), v - antes) if fino else v
-            self.aplicados[i] = valor
+            self.aplicados[i] = self.memoria[(self.perfil, self.camada_hw, i)] = valor
             if a.get("centro"):
                 valor = dk.centro(valor)
             {"volume": lambda: sistema.definir_volume(a["valor"], valor), "balanco": lambda: sistema.balanco(valor),
@@ -707,6 +806,14 @@ class Janela(QMainWindow):
         self.tray = QSystemTrayIcon(QApplication.windowIcon(), self)
         self.tray.setToolTip("EJ//DECK")
         menu = QMenu()
+        self._tray_estado = menu.addAction("")
+        self._tray_estado.setEnabled(False)
+        camadas = menu.addMenu("Ir para a camada")
+        for c in range(D.N_CAMADAS):
+            camadas.addAction(f"Camada {c + 1}", lambda c=c: self.info and self.ir_para_camada(c))
+        menu.aboutToShow.connect(lambda: self._tray_estado.setText(
+            f"{self.perfil} · Camada {self.camada_hw + 1}" + ("" if self.info else " · sem deck")))
+        menu.addSeparator()
         menu.addAction("Abrir", self.mostrar)
         perfis = menu.addMenu("Perfis")
         perfis.aboutToShow.connect(lambda: self._menu_perfis(perfis))
@@ -730,6 +837,7 @@ class Janela(QMainWindow):
             self.sair()
 
     def sair(self):
+        self.foco.desligar()  # tira o script do KWin
         self.deck.parar()
         self.tray.hide()
         QApplication.quit()
@@ -749,9 +857,21 @@ class Pagina(QFrame):
 class PaginaDeck(Pagina):
     def __init__(self, j):
         super().__init__(j)
+        botoes = QWidget()
+        hb = QHBoxLayout(botoes)
+        hb.setContentsMargins(0, 0, 0, 0)
+        self.bt_desfazer = botao(" Desfazer", icone="undo")
+        self.bt_desfazer.setToolTip("Desfaz a última mudança de ação (Ctrl+Z)")
+        self.bt_desfazer.clicked.connect(j.desfazer)
+        self.bt_teste = botao(" Modo teste", icone="dial")
+        self.bt_teste.setCheckable(True)
+        self.bt_teste.setToolTip("Mostra o valor bruto dos pots e os botões apertados, sem executar nada")
+        self.bt_teste.toggled.connect(self._teste)
         cal = botao(" Calibrar", icone="dial")
         cal.clicked.connect(j.calibrar)
-        h, self.titulo, self.sub = cabecalho("", "", cal)
+        for b in (self.bt_desfazer, self.bt_teste, cal):
+            hb.addWidget(b)
+        h, self.titulo, self.sub = cabecalho("", "", botoes)
         self.v.addLayout(h)
         self.v.addSpacing(22)
         self.area = QWidget()
@@ -762,6 +882,11 @@ class PaginaDeck(Pagina):
         self.v.addStretch()
         self.modelo = self.corpo = None
 
+    def _teste(self, ligado):
+        self.j.modo_teste = ligado
+        self.j.ultimos = []  # ao sair do teste, a posição atual vira o ponto de partida: nada pula
+        self.atualizar()
+
     def montar(self, modelo):
         if self.corpo:
             self.corpo.deleteLater()
@@ -771,10 +896,12 @@ class PaginaDeck(Pagina):
         self.pots = [W.Pot() for _ in range(n_pots)]
         lauradeck = modelo == "4P9B"
         self.btns = [W.BotaoDeck(72 if lauradeck else 88) for _ in range(n_btns)]
-        for i, p in enumerate(self.pots):
-            p.clicked.connect(lambda _=False, i=i: self.j.abrir_gaveta("pots", i))
-        for i, b in enumerate(self.btns):
-            b.clicked.connect(lambda _=False, i=i: self.j.abrir_gaveta("botoes", i))
+        for alvo, lista in (("pots", self.pots), ("botoes", self.btns)):
+            for i, w in enumerate(lista):
+                w.indice = i
+                w.clicked.connect(lambda _=False, alvo=alvo, i=i: self.j.abrir_gaveta(alvo, i))
+                w.ao_soltar = lambda a, b, alvo=alvo: self.j.trocar_vinculos(alvo, a, b)
+                w.setToolTip("Clique para escolher a ação; arraste sobre outro para trocar as ações dos dois")
         v = QVBoxLayout(c)
         v.setContentsMargins(30, 66, 30, 24)
         if lauradeck:  # grade 3×3 de botões à esquerda, pots 2×2 à direita
@@ -818,9 +945,14 @@ class PaginaDeck(Pagina):
         j = self.j
         if self.modelo != j.modelo:
             self.montar(j.modelo)
-        self.titulo.setText(f"Camada {j.vista + 1}")
+        self.titulo.setText(f"Camada {j.vista + 1}" + (" · modo teste" if j.modo_teste else ""))
         v1 = j.info and j.info["versao"] == 1
-        self.sub.setText(SUBTITULO + (" Atualize o firmware para ver a camada nos LEDs." if v1 else ""))
+        self.sub.setText("Modo teste: mostra o valor bruto de cada pot (0–1023) e os botões apertados. Nenhuma ação "
+                         "é executada." if j.modo_teste else
+                         SUBTITULO + (" Atualize o firmware para ver a camada nos LEDs." if v1 else ""))
+        self.bt_desfazer.setEnabled(bool(j.historico))
+        for p in self.pots:
+            p.bruto = None
         for alvo, lista in (("pots", self.pots), ("botoes", self.btns)):
             for i, w in enumerate(lista):
                 a, _ = D.vinculo(j.dados, j.perfil, j.vista, alvo, i)
@@ -843,8 +975,10 @@ class PaginaDeck(Pagina):
                 p.definir(False)
 
     def ao_vivo(self, s):
-        for p, v in zip(self.pots, s["pots"]):
-            if abs(p.valor - v) > 0.002:
+        for p, v, raw in zip(self.pots, s["pots"], s.get("raw") or [None] * len(s["pots"])):
+            bruto = raw if self.j.modo_teste else None
+            if abs(p.valor - v) > 0.002 or p.bruto != bruto:
+                p.bruto = bruto
                 p.definir(valor=v)
         macros = s["btns"][:-2]
         for b, ap in zip(self.btns, macros):
@@ -863,9 +997,16 @@ class PaginaDeck(Pagina):
 class PaginaPerfis(Pagina):
     def __init__(self, j):
         super().__init__(j)
+        botoes = QWidget()
+        hb = QHBoxLayout(botoes)
+        hb.setContentsMargins(0, 0, 0, 0)
+        importar = botao(" Importar", icone="import")
+        importar.clicked.connect(self.importar)
         novo = botao("+ Novo perfil", primario=True)
         novo.clicked.connect(self.novo)
-        h, *_ = cabecalho("Perfis", "Cada perfil guarda 4 camadas, trocadas pelo MODE do deck.", novo)
+        hb.addWidget(importar)
+        hb.addWidget(novo)
+        h, *_ = cabecalho("Perfis", "Cada perfil guarda 4 camadas, trocadas pelo MODE do deck.", botoes)
         self.v.addLayout(h)
         self.v.addSpacing(22)
         conteudo = QWidget()
@@ -904,6 +1045,8 @@ class PaginaPerfis(Pagina):
             col.addWidget(rotulo(nome, "tcartao"))
             ed = p.get("editado", "")
             col.addWidget(rotulo("Editado hoje" if ed == D.hoje() else f"Editado {'/'.join(reversed(ed.split('-')))}", "sub2"))
+            if p.get("programas"):
+                col.addWidget(rotulo("Ativa com: " + ", ".join(p["programas"]), "sub2"))
         topo.addLayout(col, 1)
         if ativo:
             topo.addWidget(rotulo("Ativo", "badge"), 0, Qt.AlignTop)
@@ -935,6 +1078,8 @@ class PaginaPerfis(Pagina):
         else:
             for ic, dica, f_ in (("pencil", "Renomear", lambda: self._renomear_em(nome)),
                                  ("copy", "Duplicar", lambda: self.duplicar(nome)),
+                                 ("app", "Programas que ativam este perfil sozinho", lambda: self.programas(nome)),
+                                 ("export", "Exportar para um arquivo .json", lambda: self.exportar(nome)),
                                  ("trash", "Excluir" if not ativo else "O perfil ativo não pode ser excluído",
                                   lambda: self.excluir(nome))):
                 b = botao_icone(ic, dica)
@@ -981,6 +1126,51 @@ class PaginaPerfis(Pagina):
         if nome:
             D.novo_perfil(self.j.dados, nome, self.j.modelo)
             self.j.trocar_perfil(nome)
+
+    def programas(self, nome):
+        p = self.j.dados["perfis"][nome]
+        texto, ok = QInputDialog.getText(
+            self, "Perfil por programa", "Quando um destes programas estiver em foco, este perfil é ativado.\n"
+            "Separe com vírgula (ex.: resolve, premiere). Vazio desliga.", text=", ".join(p.get("programas", [])))
+        if ok:
+            p["programas"] = [x.strip().lower() for x in texto.split(",") if x.strip()]
+            self.j.salvar()
+            self.j.atualizar_foco()
+            self.atualizar()
+
+    def exportar(self, nome):
+        caminho = QFileDialog.getSaveFileName(self, "Exportar perfil", f"{nome}.ejdeck.json", "Perfil do EJ//DECK (*.json)")[0]
+        if caminho:
+            import json
+            with open(caminho, "w", encoding="utf-8") as f:
+                json.dump(D.exportar_perfil(self.j.dados, nome), f, indent=2, ensure_ascii=False)
+            QMessageBox.information(self, "Exportar perfil", f"Perfil “{nome}” salvo em {caminho}.")
+
+    def importar(self):
+        caminho = QFileDialog.getOpenFileName(self, "Importar perfil", "", "Perfil do EJ//DECK (*.json)")[0]
+        if not caminho:
+            return
+        import json
+        try:
+            with open(caminho, encoding="utf-8") as f:
+                obj = json.load(f)
+            perigosas = D.acoes_perigosas(obj)
+            if perigosas:  # perfil de outra pessoa pode rodar qualquer coisa no seu computador
+                lista = "\n".join(f"• {n} ({t}): {v[:80]}" for n, t, v in perigosas)
+                if QMessageBox.warning(self, "Importar perfil", "Este perfil tem ações que rodam comandos ou abrem "
+                                       f"programas no seu computador:\n\n{lista}\n\nSó importe se confia em quem mandou. "
+                                       "Importar?", QMessageBox.Yes | QMessageBox.No, QMessageBox.No) != QMessageBox.Yes:
+                    return
+            nome = D.importar_perfil(self.j.dados, obj)
+        except (OSError, ValueError) as e:  # json.JSONDecodeError é ValueError
+            QMessageBox.warning(self, "Importar perfil", f"Não deu para importar: {e}")
+            return
+        self.j.salvar()
+        self.j.atualizar_foco()
+        modelo = self.j.dados["perfis"][nome]["modelo"]
+        outro = "" if modelo == self.j.modelo else f"\nEle é do {dk.MODELOS.get(modelo, modelo)} e aparece quando esse deck for conectado."
+        QMessageBox.information(self, "Importar perfil", f"Perfil “{nome}” importado.{outro}")
+        self.j.atualizar_tudo()
 
     def duplicar(self, nome):
         n, novo = 2, f"{nome} (cópia)"
@@ -1134,7 +1324,10 @@ class PaginaConfig(Pagina):
                 ("fecharParaBandeja", "tray", "Fechar para a bandeja", "O X esconde a janela e o deck continua funcionando"),
                 ("permitirNotificacoes", "bell", "Permitir notificações", "Liga os pop-ups das ações marcadas com notificação"),
                 ("notificarCamada", "layers", "Avisar ao trocar de camada", "Mostra um pop-up com a camada nova quando você aperta MODE"),
-                ("shiftFino", "dial", "SHIFT faz ajuste fino", "Segurando SHIFT, o pot anda devagar em vez de travar")):
+                ("shiftFino", "dial", "SHIFT faz ajuste fino", "Segurando SHIFT, o pot anda devagar em vez de travar"),
+                ("retomarPot", "volume", "Retomar o pot sem pulo",
+                 "Ao trocar de camada, o pot só volta a agir quando passa pelo valor que tinha"),
+                ("ledMicMudo", "micoff", "LED SHIFT pisca com o microfone mudo", "Só no firmware v2")):
             h = QHBoxLayout()
             h.addWidget(caixa_icone(ic, False, 40, 20))
             h.addSpacing(10)
@@ -1421,6 +1614,7 @@ class GavetaAcao(QFrame):
         if not p or self.i >= len(p["camadas"][self.vista][self.alvo]):
             self.fechar()  # o perfil foi renomeado/trocado enquanto a gaveta estava aberta
             return
+        j.guardar_para_desfazer()
         if self.sel and self.sel.startswith("prog:"):  # programa aberto: vira uma ação de volume de verdade
             self.sel = D.acao_volume(j.dados, self.sel[5:])
         lista = p["camadas"][self.vista][self.alvo]
