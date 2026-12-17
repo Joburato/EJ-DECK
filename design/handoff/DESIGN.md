@@ -1,5 +1,7 @@
 # EJ//DECK: especificação de design do app
 
+> **Nota sobre os nomes:** o EJDeck é a placa `4P9B` (4 pots, 9 botões) e o LauraDeck a `6P6B`. Os textos dentro das imagens e do PDF ainda têm os nomes trocados (a página 1 diz "EJDeck" e desenha a de 6 pots); vale a tabela abaixo.
+>
 > **Nota (2026-12-17):** as telas em PNG/PDF ainda mostram as camadas antigas (Volume/Edição × Shift). Os textos deste documento já seguem o modelo novo de 4 camadas pelo MODE.
 >
 > **Para quem vai implementar:** este documento e o `EJ-DECK-telas.pdf` (8 páginas, uma por tela) são a fonte de verdade do visual. Siga as medidas, as cores e os textos daqui. Onde algo não estiver descrito, siga a imagem. Em caso de conflito entre os dois, este documento vale.
@@ -14,8 +16,8 @@ Existem dois modelos de hardware. A tela principal desenha o deck conectado:
 
 | Modelo | Nome | ID serial | Pots | Botões de macro | Layout físico na tela |
 |---|---|---|---|---|---|
-| 1 | LauraDeck | `4P9B` | 4 | 9 | Grade 3×3 de botões à esquerda e pots 2×2 à direita (página 7) |
-| 2 | EJDeck | `6P6B` | 6 | 6 | Uma fileira de 6 pots em cima e 6 botões embaixo (página 1) |
+| 1 | LauraDeck | `6P6B` | 6 | 6 | Uma fileira de 6 pots em cima e 6 botões embaixo (página 1) |
+| 2 | EJDeck | `4P9B` | 4 | 9 | Grade 3×3 de botões à esquerda e pots 2×2 à direita (página 7) |
 
 Os dois modelos têm MODE, SHIFT e 3 LEDs (1, 2, SHIFT).
 
