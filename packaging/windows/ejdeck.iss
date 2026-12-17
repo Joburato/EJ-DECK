@@ -36,4 +36,4 @@ Name: "{group}\EJ//DECK"; Filename: "{app}\EJDECK.exe"
 Name: "{autodesktop}\EJ//DECK"; Filename: "{app}\EJDECK.exe"; Tasks: desktop
 
 [Run]
-Filename: "{app}\EJDECK.exe"; Description: "{cm:LaunchProgram,EJ//DECK}"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\EJDECK.exe"; Description: "{cm:LaunchProgram,EJ//DECK}"; Flags: nowait postinstall
