@@ -12,6 +12,13 @@ import threading
 
 if sys.platform.startswith("linux") and os.environ.get("WAYLAND_DISPLAY") and "QT_QPA_PLATFORM" not in os.environ:
     os.environ["QT_QPA_PLATFORM"] = "xcb;wayland"  # o Wayland não deixa o app pôr o pop-up no canto da tela
+if sys.platform.startswith("linux") and getattr(sys, "frozen", False):
+    # o PyInstaller aponta o LD_LIBRARY_PATH para as libs do app (este processo já as carregou); os programas que o
+    # app abre (kde-open, xdg-open, comandos) precisam das do sistema, senão pegam o Qt daqui e não abrem
+    if "LD_LIBRARY_PATH_ORIG" in os.environ:
+        os.environ["LD_LIBRARY_PATH"] = os.environ["LD_LIBRARY_PATH_ORIG"]
+    else:
+        os.environ.pop("LD_LIBRARY_PATH", None)
 
 from PySide6.QtCore import QEvent, QLocale, QLockFile, QObject, QProcess, Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import QActionGroup, QColor, QDesktopServices, QGuiApplication, QIcon, QKeySequence, QPixmap, QShortcut
