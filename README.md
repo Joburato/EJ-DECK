@@ -113,6 +113,7 @@ python -m unittest discover tests
 - **Calibrar pots:** grava o mínimo e o máximo de cada pot para aquele aparelho (pelo número de série do USB). Um pot que não se move fica na faixa padrão e é avisado, sem bloquear a calibração dos outros.
 - **v1:** o app faz o debounce dos botões (25 ms) e a zona morta das pontas, que o firmware v1 não faz.
 - **Gravar firmware:** pergunta qual é o deck físico (já vem marcado o modelo que ele informa) e grava o `.hex` dele (`firmware/build/modeloN/`). Pergunta porque um deck com o firmware do outro modelo se identifica errado. Tenta o bootloader novo (115200) e depois o antigo (57600).
+- **Atualização automática:** ao abrir (e a cada 6 horas) o app procura uma Release mais nova no GitHub. No instalador do Windows e no AppImage ele baixa o pacote novo, confere o SHA-256 que o GitHub publica (sem ele não instala) e se reinstala: o Windows roda o instalador em silêncio, o AppImage troca o próprio arquivo. Por padrão pergunta antes; com "Atualizar sozinho" em Configurações ele baixa sozinho ao abrir e, se a janela estiver aberta quando terminar, pergunta se reinicia agora ou ao sair (nunca fecha no meio do uso). O zip portátil só avisa, com o link. Rodando do código-fonte (`app/versao.py` = "dev") ele não procura nada; o CI escreve a versão do tag nesse arquivo ao empacotar.
 - **Idioma:** português ou inglês, em Configurações > Aparência (o app reinicia para trocar). Na primeira vez segue o idioma do sistema. As traduções ficam em `app/i18n.py`: o texto em português é a chave.
 
 ## Firmware (`firmware/EJDECK/`)

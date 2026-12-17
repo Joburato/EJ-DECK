@@ -153,6 +153,7 @@ def padrao():
     dados = {"config": {"tema": "escuro", "destaque": "#9D4EDD", "iniciarComPC": False, "fecharParaBandeja": True,
                         "permitirNotificacoes": True, "notificarCamada": False, "shiftFino": False,
                         "retomarPot": True, "ledMicMudo": True, "idioma": "",
+                        "buscarAtualizacoes": True, "atualizarSozinho": False,
                         "obs": {"host": "localhost", "porta": 4455, "senha": ""}, "perfilAtivo": {}, "ultimoModelo": "6P6B"},
              "acoes": acoes_prontas(), "perfis": {}}
     return dados
