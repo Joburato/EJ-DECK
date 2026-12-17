@@ -8,7 +8,9 @@ from PySide6.QtGui import (QBrush, QColor, QDrag, QFont, QGuiApplication, QLinea
 from PySide6.QtSvg import QSvgRenderer
 from PySide6.QtWidgets import (QAbstractButton, QApplication, QFrame, QGraphicsDropShadowEffect, QLabel, QWidget)
 
+from i18n import tr
 from icones import ICONS
+from som import EXTENSOES
 
 # ---------------- tema ----------------
 ESCURO = dict(bg="#1E1E1E", side="#17171A", card="#26262A", card2="#2F2F34", line="#3A3A40", text="#FFFFFF",
@@ -108,6 +110,9 @@ def qss():
     QComboBox:focus, QComboBox:hover {{ border-color: {t['accent']}; }}
     QComboBox QAbstractItemView {{ background: {t['card']}; border: 1px solid {t['line']};
                                    selection-background-color: {t['accentSoft']}; outline: none; }}
+    QSlider::groove:horizontal {{ height: 4px; background: {t['line']}; border-radius: 2px; }}
+    QSlider::sub-page:horizontal {{ background: {t['accent']}; border-radius: 2px; }}
+    QSlider::handle:horizontal {{ background: #FFFFFF; width: 14px; margin: -5px 0; border-radius: 7px; }}
     QScrollArea {{ background: transparent; border: none; }}
     QScrollArea > QWidget > QWidget {{ background: transparent; }}
     QScrollBar:vertical {{ background: transparent; width: 8px; }}
@@ -220,7 +225,7 @@ class LinhaCamada(QAbstractButton):
         desenhar_icone(p, "layers", cor_ic, 22, 22, 20)
         p.setPen(QColor(T["text"] if sel else T["text2"]))
         p.setFont(fonte(14, 600))
-        p.drawText(QRectF(42, 4, 150, 20), Qt.AlignVCenter, f"Camada {self.indice + 1}")
+        p.drawText(QRectF(42, 4, 150, 20), Qt.AlignVCenter, tr("Camada {n}", n=self.indice + 1))
         p.setFont(fonte(10, 600))
         p.setPen(QColor(cor_ic))
         p.drawText(QRectF(42, 23, 40, 16), Qt.AlignVCenter, "LEDs")
@@ -245,6 +250,7 @@ class Arrastavel(QAbstractButton):
     def __init__(self, tipo, parent=None):
         super().__init__(parent)
         self.tipo, self.indice, self.ao_soltar, self._inicio = tipo, None, None, None
+        self.ao_soltar_arquivo = None  # botões: arquivo de áudio arrastado do gerenciador de arquivos
         self.setAcceptDrops(True)
 
     def mousePressEvent(self, e):
@@ -272,11 +278,22 @@ class Arrastavel(QAbstractButton):
                 return int(i)
         return None
 
+    def _audio(self, e):
+        """Todos os arquivos de áudio do arrasto (vários de uma vez enchem os próximos botões livres)."""
+        if not (self.ao_soltar_arquivo and e.mimeData().hasUrls()):
+            return []
+        return [c for c in (u.toLocalFile() for u in e.mimeData().urls()) if c.lower().endswith(EXTENSOES)]
+
     def dragEnterEvent(self, e):
-        if self._origem(e) is not None:
+        if self._origem(e) is not None or self._audio(e):
             e.acceptProposedAction()
 
     def dropEvent(self, e):
+        audio = self._audio(e)
+        if audio:
+            e.acceptProposedAction()
+            self.ao_soltar_arquivo(audio)
+            return
         origem = self._origem(e)
         if origem is not None:
             e.acceptProposedAction()
@@ -293,7 +310,7 @@ class Pot(Arrastavel):
         self.bruto = None  # modo teste: valor cru que chega do deck (0–1023)
         self.setCursor(Qt.PointingHandCursor)
         self.valor = 0.0
-        self.nome, self.ic = "Livre", None
+        self.nome, self.ic = tr("Livre"), None
         self.selecionado = False
 
     def definir(self, valor=None, nome=None, ic=None):
@@ -339,7 +356,7 @@ class Pot(Arrastavel):
         p.setFont(fonte(11))
         p.setPen(QColor("#8A8A94"))
         pct = f"{round(self.valor * 100)}%"
-        p.drawText(QRectF(0, 114, self.L, 18), Qt.AlignCenter, pct if self.bruto is None else f"bruto {self.bruto} · {pct}")
+        p.drawText(QRectF(0, 114, self.L, 18), Qt.AlignCenter, pct if self.bruto is None else tr("bruto {bruto} · {pct}", bruto=self.bruto, pct=pct))
 
 
 class BotaoDeck(Arrastavel):
@@ -350,7 +367,7 @@ class BotaoDeck(Arrastavel):
         self.lado = lado
         self.setFixedSize(max(lado + 22, 104), lado + 30)
         self.setCursor(Qt.PointingHandCursor)
-        self.nome, self.ic = "Livre", None
+        self.nome, self.ic = tr("Livre"), None
         self.selecionado = self.apertado = False
         self.alt = None  # ação "alternar": 1 ou 2, a metade que roda no próximo aperto
 

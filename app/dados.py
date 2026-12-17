@@ -10,6 +10,7 @@ import os
 import re
 
 from deck import MODELOS, PROFILE_DIR
+from i18n import tr
 
 ARQ = os.path.join(PROFILE_DIR, "ejdeck.json")
 N_CAMADAS = 4
@@ -57,7 +58,7 @@ def slug(s):
     return re.sub(r"[^a-z0-9]+", "-", s.lower()).strip("-")
 
 
-ABAS = {"botao": ["Geral", "Apps", "Teclas"], "pot": ["Volume", "Edição", "Sistema"]}
+ABAS = {"botao": ["Geral", "Apps", "Sons", "Teclas"], "pot": ["Volume", "Edição", "Sistema"]}
 OBS_REQUISICOES = {  # requestType do obs-websocket 5 -> (nome, ícone, precisa de nome de cena/fonte)
     "ToggleRecord": ("Gravar/parar", "record", False), "ToggleStream": ("Live on/off", "broadcast", False),
     "ToggleRecordPause": ("Pausar gravação", "pause", False), "SaveReplayBuffer": ("Salvar replay", "replay", False),
@@ -99,6 +100,8 @@ def acoes_prontas():
         # Discord não tem API simples: são os atalhos padrão; no Discord, marque-os como atalhos globais
         _botao("discord-mutar", "Discord: mutar", "micoff", "atalho", "ctrl+shift+m", "Apps"),
         _botao("discord-ensurdecer", "Discord: ensurdecer", "headphones", "atalho", "ctrl+shift+d", "Apps"),
+        # soundboard: os sons são criados pelo usuário (ou arrastando um arquivo para um botão)
+        _botao("parar-sons", "Parar sons", "pause", "sistema", "parar-sons", "Sons"),
         *(_botao(f"obs-{slug(req)}", f"OBS: {nome}", ic, "obs", {"req": req}, "Apps")
           for req, (nome, ic, precisa) in OBS_REQUISICOES.items() if not precisa),
         # teclas padrão do app antigo (F15–F23 e Shift+F15–F23), boas para atalhos globais do OBS e afins
@@ -149,7 +152,7 @@ def novo_perfil(dados, nome, modelo):
 def padrao():
     dados = {"config": {"tema": "escuro", "destaque": "#9D4EDD", "iniciarComPC": False, "fecharParaBandeja": True,
                         "permitirNotificacoes": True, "notificarCamada": False, "shiftFino": False,
-                        "retomarPot": True, "ledMicMudo": True,
+                        "retomarPot": True, "ledMicMudo": True, "idioma": "",
                         "obs": {"host": "localhost", "porta": 4455, "senha": ""}, "perfilAtivo": {}, "ultimoModelo": "6P6B"},
              "acoes": acoes_prontas(), "perfis": {}}
     return dados
@@ -217,7 +220,7 @@ def exportar_perfil(dados, nome):
     return {"formato": "ejdeck-perfil", "versao": 1, "nome": nome, "perfil": copy.deepcopy(p), "acoes": usadas}
 
 
-PERIGOSAS = ("comando", "programa", "macro")  # rodam coisas no computador; ao importar, a pessoa confirma
+PERIGOSAS = ("comando", "programa", "macro")  # rodam coisas no computador; "som" só toca um arquivo local
 
 
 def acoes_perigosas(obj):
@@ -242,7 +245,7 @@ def importar_perfil(dados, obj):
             cam["botoes"] = (list(cam["botoes"]) + [None] * n_btns)[:n_btns]
         novas = [dict(a) for a in obj.get("acoes", []) if {"id", "nome", "tipo", "valor", "alvo"} <= a.keys()]
     except (AttributeError, KeyError, TypeError, ValueError):
-        raise ValueError("este arquivo não é um perfil exportado pelo EJ//DECK") from None
+        raise ValueError(tr("este arquivo não é um perfil exportado pelo EJ//DECK")) from None
     troca = {}
     for a in novas:
         atual = acao(dados, a["id"])
@@ -309,13 +312,13 @@ def carregar(caminho=ARQ):
         with open(caminho, encoding="utf-8") as f:
             dados = json.load(f)
         if not isinstance(dados, dict) or not {"config", "acoes", "perfis"} <= dados.keys():
-            raise ValueError("faltam chaves")
+            raise ValueError(tr("faltam chaves"))
     except ValueError as e:  # OSError (ex.: sem permissão) sobe: não é arquivo quebrado e não pode virar .bak
         n = 1
         while os.path.exists(bak := f"{caminho}.{n}.bak"):  # nunca sobrescreve uma cópia anterior
             n += 1
         os.replace(caminho, bak)
-        return padrao(), f"O arquivo de perfis estava corrompido ({e}). Ele foi guardado em {bak}."
+        return padrao(), tr("O arquivo de perfis estava corrompido ({erro}). Ele foi guardado em {bak}.", erro=e, bak=bak)
     base = padrao()
     for k, v in base["config"].items():
         dados["config"].setdefault(k, v)
@@ -354,15 +357,44 @@ def ler_macro(texto):
         passo, _, valor = linha.strip().partition(" ")
         passo = passo.lower()
         if passo not in MACRO_PASSOS or not valor.strip():
-            raise ValueError(f"linha {n}: use {', '.join(MACRO_PASSOS)} seguido do valor")
+            raise ValueError(tr("linha {n}: use {passos} seguido do valor", n=n, passos=", ".join(MACRO_PASSOS)))
         if passo == "espera":
             if not valor.strip().isdigit() or int(valor) > 10000:
-                raise ValueError(f"linha {n}: a espera é em milissegundos, até 10000")
+                raise ValueError(tr("linha {n}: a espera é em milissegundos, até 10000", n=n))
             valor = int(valor)
         passos.append((passo, valor if passo in ("texto", "espera") else valor.strip()))
     if not passos:
-        raise ValueError("a macro está vazia")
+        raise ValueError(tr("a macro está vazia"))
     return passos
+
+
+def acao_som(dados, arquivo):
+    """Ação 'som' para um arquivo (reaproveita se já existir uma para ele). Devolve o id."""
+    for a in dados["acoes"]:
+        if a["tipo"] == "som" and a["valor"].get("arquivo") == arquivo:
+            return a["id"]
+    nome = os.path.splitext(os.path.basename(arquivo))[0][:40] or "Som"
+    a = {"id": id_livre(dados, nome), "nome": nome, "icone": "music", "tipo": "som", "alvo": "botao", "aba": "Sons",
+         "valor": {"arquivo": arquivo, "volume": 100, "modo": "reiniciar", "saida": "", "saida2": ""}}
+    dados["acoes"].append(a)
+    return a["id"]
+
+
+def distribuir_sons(dados, perfil, camada, i, arquivos):
+    """Vários arquivos soltos sobre o botão i: o 1º vai no botão i e os outros nos próximos botões livres da
+    camada (depois do i e, se faltar, antes dele). Devolve (botões usados, ids que ficaram só na aba Sons)."""
+    botoes = dados["perfis"][perfil]["camadas"][camada]["botoes"]
+    livres = [k for k in list(range(i + 1, len(botoes))) + list(range(i)) if botoes[k] is None]
+    destinos, usados, sobras = [i] + livres, [], []
+    for arquivo in arquivos:
+        aid = acao_som(dados, arquivo)
+        if destinos:
+            k = destinos.pop(0)
+            botoes[k] = {"acao": aid, "popup": False}
+            usados.append(k)
+        else:
+            sobras.append(aid)
+    return usados, sobras
 
 
 def acao_volume(dados, programa):

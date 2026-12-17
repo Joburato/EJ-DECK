@@ -34,7 +34,8 @@ EJ-DECK/
 │   ├── dados.py          Perfis, ações e configurações em JSON (e migração do app antigo)
 │   ├── sistema.py        Volume, teclas, programas e início com o PC por sistema
 │   ├── icones.py         Ícones (os mesmos das telas do design)
-│   └── icon.ico
+│   ├── i18n.py           Traduções (português -> inglês)
+│   └── icon.ico, icon.png  Ícone do app
 ├── tests/                Testes do núcleo (python -m unittest discover tests)
 ├── packaging/linux/      Regra udev para a porta e o /dev/uinput
 ├── firmware/
@@ -88,6 +89,7 @@ python -m unittest discover tests
     - próximo/anterior perfil, ir para um perfil e ir direto para uma camada;
     - OBS pelo obs-websocket 5 (gravar, live, pausar, replay, trocar cena, mutar fonte), sem depender da janela em foco. Endereço, porta e senha em **Configurações > OBS**;
     - Discord: mutar e ensurdecer (Ctrl+Shift+M / D; marque-os como atalhos globais no Discord).
+  - **Som (soundboard):** toca um arquivo de áudio (mp3, wav, ogg, flac, m4a, opus), com volume próprio e o que fazer ao apertar de novo (começar do início, parar ou tocar por cima). Toca na saída escolhida e, se quiser, numa segunda saída ao mesmo tempo (ex.: um cabo virtual, para quem está na chamada ouvir). Arrastar um arquivo de áudio do gerenciador de arquivos para um botão desenhado já cria o som nele. "Parar sons" para tudo. Os sons ficam na aba **Sons**.
   - **Ao segurar:** cada botão pode ter uma segunda ação, que roda se ele ficar apertado por mais de meio segundo. Sem ela, o botão age na hora em que é apertado.
   - Pots, em três abas (Volume, Edição, Sistema):
     - volume da saída em uso (acompanha fone ou caixa), do microfone, de um programa, de vários de uma vez (`discord, teamspeak`) ou, no Windows, do app em foco;
@@ -109,7 +111,8 @@ python -m unittest discover tests
 - **Modelo:** vem do ID do firmware v2 ou, no v1, da contagem de pots e botões. A tela desenha o deck conectado.
 - **Calibrar pots:** grava o mínimo e o máximo de cada pot para aquele aparelho (pelo número de série do USB). Um pot que não se move fica na faixa padrão e é avisado, sem bloquear a calibração dos outros.
 - **v1:** o app faz o debounce dos botões (25 ms) e a zona morta das pontas, que o firmware v1 não faz.
-- **Gravar firmware:** grava o `.hex` do modelo conectado (`firmware/build/modeloN/`). Tenta o bootloader novo (115200) e depois o antigo (57600).
+- **Gravar firmware:** pergunta qual é o deck físico (já vem marcado o modelo que ele informa) e grava o `.hex` dele (`firmware/build/modeloN/`). Pergunta porque um deck com o firmware do outro modelo se identifica errado. Tenta o bootloader novo (115200) e depois o antigo (57600).
+- **Idioma:** português ou inglês, em Configurações > Aparência (o app reinicia para trocar). Na primeira vez segue o idioma do sistema. As traduções ficam em `app/i18n.py`: o texto em português é a chave.
 
 ## Firmware (`firmware/EJDECK/`)
 

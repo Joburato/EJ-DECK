@@ -10,6 +10,8 @@ import json
 from PySide6.QtCore import QObject, QTimer, QUrl, Signal
 from PySide6.QtWebSockets import QWebSocket
 
+from i18n import tr
+
 
 def autenticacao(senha, salt, desafio):
     """Fórmula do protocolo: base64(sha256(base64(sha256(senha + salt)) + desafio))."""
@@ -47,7 +49,7 @@ class OBS(QObject):
         self.fila = []
         self.n = 0
         self._espera = QTimer(self, singleShot=True, interval=5000,
-                              timeout=lambda: self._falha("O OBS não respondeu. O servidor WebSocket está ligado?"))
+                              timeout=lambda: self._falha(tr("O OBS não respondeu. O servidor WebSocket está ligado?")))
 
     def enviar(self, tipo, dados=None):
         self.n += 1
@@ -68,7 +70,7 @@ class OBS(QObject):
         self.ws = QWebSocket()
         self.ws.textMessageReceived.connect(self._mensagem)
         self.ws.disconnected.connect(self._caiu)
-        self.ws.errorOccurred.connect(lambda _: self._falha(f"Não conectou no OBS ({self.ws.errorString()})."))
+        self.ws.errorOccurred.connect(lambda _: self._falha(tr("Não conectou no OBS ({erro}).", erro=self.ws.errorString())))
         self.pronto = False
 
     def desconectar(self):
@@ -88,7 +90,7 @@ class OBS(QObject):
             auth = d.get("authentication")
             if auth:
                 if not self.cfg.get("senha"):
-                    self._falha("O OBS pede senha. Preencha em Configurações > OBS.")
+                    self._falha(tr("O OBS pede senha. Preencha em Configurações > OBS."))
                     return
                 ident["authentication"] = autenticacao(self.cfg["senha"], auth["salt"], auth["challenge"])
             self.ws.sendTextMessage(json.dumps({"op": 1, "d": ident}))
@@ -103,11 +105,11 @@ class OBS(QObject):
             if st.get("result"):
                 self.respondeu.emit(d.get("requestType", ""), d.get("responseData") or {})
             else:
-                self.erro.emit(f"OBS recusou {d.get('requestType')}: {st.get('comment') or st.get('code')}")
+                self.erro.emit(tr("OBS recusou {req}: {erro}", req=d.get("requestType"), erro=st.get("comment") or st.get("code")))
 
     def _caiu(self):
         if not self.pronto and self.fila:  # caiu antes do Identified: quase sempre é a senha (código 4009)
-            self._falha("O OBS recusou a conexão. Confira a senha em Configurações > OBS.")
+            self._falha(tr("O OBS recusou a conexão. Confira a senha em Configurações > OBS."))
         self.pronto = False
 
     def _falha(self, texto):

@@ -17,6 +17,8 @@ import time
 import serial
 import serial.tools.list_ports
 
+from i18n import tr
+
 WINDOWS = platform.system() == "Windows"
 PROFILE_DIR = "C:/EJDeck" if WINDOWS else os.path.expanduser("~/.ejdeck")
 CAL_FILE = os.path.join(PROFILE_DIR, "calibracao.cal")
@@ -217,7 +219,7 @@ class Deck:
             except (serial.SerialException, OSError):
                 self._desconectar()
             except Exception as e:  # um erro inesperado não pode matar a thread e deixar o deck mudo
-                self.erro = f"Erro lendo o deck: {e!r}"
+                self.erro = tr("Erro lendo o deck: {erro}", erro=repr(e))
                 self._desconectar()
 
     def _conectar(self):
@@ -233,7 +235,7 @@ class Deck:
                 ser = serial.Serial(p.device, BAUD, timeout=0.05)
             except (serial.SerialException, OSError) as e:
                 if "ermission" in str(e) or "Acesso negado" in str(e):
-                    self.erro = f"Sem permissão para abrir {p.device}. Use Configurações > Instalar permissões."
+                    self.erro = tr("Sem permissão para abrir {porta}. Use Configurações > Instalar permissões.", porta=p.device)
                 continue
             info = self._identificar(ser)
             if info:
@@ -368,7 +370,7 @@ class Deck:
         `porta` serve para recuperar um Nano sem firmware válido, que nunca se identifica como deck."""
         porta = porta or (self.info["porta"] if self.info else None)
         if not porta:
-            return False, "Nenhuma porta escolhida."
+            return False, tr("Nenhuma porta escolhida.")
         self._pausado.set()
         if self.ser:
             self._desconectar()
@@ -397,8 +399,8 @@ def avrdude_cmd():
 def gravar_hex(porta, hex_path):
     cmd = avrdude_cmd()
     if not cmd:
-        dica = "coloque avrdude.exe e avrdude.conf na pasta avrdude/" if WINDOWS else "instale com: sudo dnf install avrdude"
-        return False, f"avrdude não encontrado ({dica})."
+        dica = tr("coloque avrdude.exe e avrdude.conf na pasta avrdude/") if WINDOWS else tr("instale com: sudo dnf install avrdude")
+        return False, tr("avrdude não encontrado ({dica}).", dica=dica)
     saida = ""
     for baud in (115200, 57600):  # bootloader novo e antigo (atmega328old) do Nano
         try:
@@ -407,7 +409,7 @@ def gravar_hex(porta, hex_path):
                                capture_output=True, text=True, timeout=90,
                                creationflags=subprocess.CREATE_NO_WINDOW if WINDOWS else 0)
         except (OSError, subprocess.TimeoutExpired) as e:
-            return False, saida + f"avrdude falhou: {e}"
+            return False, saida + tr("avrdude falhou: {erro}", erro=e)
         if r.returncode == 0:
             return True, r.stderr
         saida += f"--- {baud} baud ---\n{r.stderr}\n"

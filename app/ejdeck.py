@@ -13,19 +13,23 @@ import threading
 if sys.platform.startswith("linux") and os.environ.get("WAYLAND_DISPLAY") and "QT_QPA_PLATFORM" not in os.environ:
     os.environ["QT_QPA_PLATFORM"] = "xcb;wayland"  # o Wayland não deixa o app pôr o pop-up no canto da tela
 
-from PySide6.QtCore import QEvent, QLockFile, QObject, Qt, QTimer, QUrl, Signal
-from PySide6.QtGui import QActionGroup, QColor, QDesktopServices, QGuiApplication, QIcon, QKeySequence, QShortcut
-from PySide6.QtWidgets import (QAbstractButton, QApplication, QButtonGroup, QComboBox, QFileDialog, QFrame, QGraphicsOpacityEffect,
+from PySide6.QtCore import QEvent, QLocale, QLockFile, QObject, QProcess, Qt, QTimer, QUrl, Signal
+from PySide6.QtGui import QActionGroup, QColor, QDesktopServices, QGuiApplication, QIcon, QKeySequence, QPixmap, QShortcut
+from PySide6.QtWidgets import (QAbstractButton, QApplication, QButtonGroup, QComboBox, QFileDialog, QSlider, QFrame, QGraphicsOpacityEffect,
                                QGridLayout, QHBoxLayout, QInputDialog, QLabel, QLineEdit, QMainWindow, QMenu,
                                QMessageBox, QPlainTextEdit, QPushButton, QScrollArea, QStackedWidget, QSystemTrayIcon,
                                QVBoxLayout, QWidget)
 
 import dados as D
 import deck as dk
+import i18n
 import sistema
 import widgets as W
 from foco import Foco
+from i18n import tr
 from obs import OBS, dados_da_acao
+from som import Sons
+import som
 from widgets import T, com_icone, rotulo
 
 ICONES_NOVA_ACAO = ["chat", "music", "game", "camera", "globe", "lock", "folder", "monitor", "mic", "play", "app", "keyboard",
@@ -33,7 +37,7 @@ ICONES_NOVA_ACAO = ["chat", "music", "game", "camera", "globe", "lock", "folder"
                     "layers", "text", "volume"]
 TIPOS = {"botao": [("atalho", "Atalho"), ("programa", "Programa"), ("texto", "Texto"), ("site", "Site"),
                    ("comando", "Comando"), ("macro", "Macro"), ("alternar", "Alternar"), ("perfil", "Perfil"),
-                   ("camada", "Camada"), ("obs", "OBS")],
+                   ("camada", "Camada"), ("obs", "OBS"), ("som", "Som")],
          "pot": [("volume", "Volume de programa"), ("editor", "Atalho por giro")]}
 SUBTITULO = ("Clique num pot ou botão para escolher a ação. MODE avança a camada, SHIFT + MODE volta, "
              "e SHIFT segurado trava os pots.")
@@ -46,23 +50,25 @@ def foto(d):
 
 
 SISTEMA = {"mutar-mic": "Mutar/desmutar o microfone", "proxima-saida": "Passa para a próxima saída de áudio",
-           "proximo-mic": "Passa para o próximo microfone"}
+           "proximo-mic": "Passa para o próximo microfone", "parar-sons": "Para todos os sons que estão tocando"}
 
 
 def descricao(a):
     v = a["valor"]
-    return {"atalho": lambda: f"Atalho · {v}", "programa": lambda: f"Programa · {os.path.basename(v)}",
-            "texto": lambda: f"Texto · {v[:30]}", "volume": lambda: f"Volume · {v}",
-            "editor": lambda: f"Giro · → {v[0]}   ← {v[1]}", "sistema": lambda: SISTEMA.get(v, v),
-            "balanco": lambda: "Esquerda ↔ direita, com trava no meio", "brilho": lambda: "Brilho dos monitores (DDC/CI)",
-            "rolagem": lambda: "Roda do mouse " + ("vertical" if v == "v" else "horizontal"),
-            "mouse": lambda: "Velocidade do ponteiro, com trava no meio",
-            "site": lambda: f"Site · {v}", "comando": lambda: f"Comando · {v[:40]}",
-            "macro": lambda: f"Macro · {len([x for x in v.splitlines() if x.strip()])} passos",
-            "alternar": lambda: "Alterna entre duas ações a cada aperto",
-            "perfil": lambda: {"+1": "Vai para o próximo perfil", "-1": "Volta para o perfil anterior"}.get(v, f"Perfil · {v}"),
-            "camada": lambda: f"Vai para a camada {v + 1}",
-            "obs": lambda: f"OBS · {D.OBS_REQUISICOES[v['req']][0]}" + (f" · {v['nome']}" if v.get("nome") else "")
+    return {"atalho": lambda: tr("Atalho · {v}", v=v), "programa": lambda: tr("Programa · {v}", v=os.path.basename(v)),
+            "texto": lambda: tr("Texto · {v}", v=v[:30]), "volume": lambda: f"Volume · {v}",
+            "editor": lambda: tr("Giro · → {dir}   ← {esq}", dir=v[0], esq=v[1]), "sistema": lambda: tr(SISTEMA.get(v, v)),
+            "balanco": lambda: tr("Esquerda ↔ direita, com trava no meio"), "brilho": lambda: tr("Brilho dos monitores (DDC/CI)"),
+            "rolagem": lambda: tr("Roda do mouse vertical") if v == "v" else tr("Roda do mouse horizontal"),
+            "mouse": lambda: tr("Velocidade do ponteiro, com trava no meio"),
+            "site": lambda: f"Site · {v}", "comando": lambda: tr("Comando · {v}", v=v[:40]),
+            "macro": lambda: tr("Macro · {n} passos", n=len([x for x in v.splitlines() if x.strip()])),
+            "alternar": lambda: tr("Alterna entre duas ações a cada aperto"),
+            "perfil": lambda: {"+1": tr("Vai para o próximo perfil"), "-1": tr("Volta para o perfil anterior")}.get(
+                v, tr("Perfil · {v}", v=v)),
+            "camada": lambda: tr("Vai para a camada {n}", n=v + 1),
+            "obs": lambda: f"OBS · {tr(D.OBS_REQUISICOES[v['req']][0])}" + (f" · {v['nome']}" if v.get("nome") else ""),
+            "som": lambda: tr("Som · {arquivo}", arquivo=os.path.basename(v.get("arquivo", "")))
             }[a["tipo"]]()
 
 
@@ -148,7 +154,7 @@ class CapturaTeclas(QLineEdit):
     def __init__(self, texto=""):
         super().__init__(texto)
         self.setReadOnly(True)
-        self.setPlaceholderText("Clique aqui e aperte a combinação")
+        self.setPlaceholderText(tr("Clique aqui e aperte a combinação"))
 
     def event(self, e):
         if e.type() == QEvent.KeyPress and e.key() in (Qt.Key_Tab, Qt.Key_Backtab):
@@ -252,10 +258,12 @@ class Janela(QMainWindow):
         self.perfil_manual, self.auto = self.perfil, False  # perfil escolhido à mão e se o atual veio do foco
         self.fase_led = False
         self.popup = W.PopupAcao()
+        self.sons = Sons()
+        self.sons.erro.connect(self._erro)
         self.obs = OBS(self.cfg["obs"])
         self.obs.erro.connect(self._erro)
         self.obs.respondeu.connect(lambda tipo, d: tipo == "GetVersion" and QMessageBox.information(
-            self, "OBS", f"Conectado ao OBS {d.get('obsVersion', '')}."))
+            self, "OBS", tr("Conectado ao OBS {versao}.", versao=d.get("obsVersion", ""))))
         self.setWindowTitle("EJ//DECK")
         self.setMinimumSize(1080, 680)
         self.resize(1080, 680)
@@ -299,17 +307,20 @@ class Janela(QMainWindow):
         v.setSpacing(0)
         logo = QHBoxLayout()
         logo.setContentsMargins(8, 0, 0, 0)
-        ej = rotulo("EJ", "logo")
-        ej.setFixedSize(36, 36)
-        ej.setAlignment(Qt.AlignCenter)
+        ej = QLabel()  # o "EJ//" do ícone do app; o texto ao lado completa o nome
+        pm = QPixmap(dk.get_resource_path(os.path.join("app", "logo.png")))
+        dpr = self.devicePixelRatioF()
+        pm = pm.scaledToHeight(round(30 * dpr), Qt.SmoothTransformation)
+        pm.setDevicePixelRatio(dpr)
+        ej.setPixmap(pm)
         logo.addWidget(ej)
-        logo.addSpacing(10)
-        logo.addWidget(rotulo("EJ//DECK", "marca"))
+        logo.addSpacing(4)
+        logo.addWidget(rotulo("DECK", "marca"))
         logo.addStretch()
         v.addLayout(logo)
 
         v.addSpacing(26)
-        v.addWidget(self._secao("PERFIL"))
+        v.addWidget(self._secao(tr("PERFIL")))
         self.bt_perfil = com_icone(QPushButton(), "folder", "accent", 20)
         self.bt_perfil.setProperty("k", "seletor")
         self.bt_perfil.setFixedWidth(180)
@@ -320,12 +331,12 @@ class Janela(QMainWindow):
         v.addWidget(self.bt_perfil, 0, Qt.AlignHCenter)
 
         v.addSpacing(20)
-        v.addWidget(self._secao("CAMADAS"))
+        v.addWidget(self._secao(tr("CAMADAS")))
         self.grupo_camadas = QButtonGroup(self)
         self.linhas_camada = []
         for i in range(D.N_CAMADAS):
             l = W.LinhaCamada(i)
-            l.setToolTip("Clique para ver e editar esta camada (o deck não muda)")
+            l.setToolTip(tr("Clique para ver e editar esta camada (o deck não muda)"))
             self.grupo_camadas.addButton(l, i)
             self.linhas_camada.append(l)
             v.addWidget(l, 0, Qt.AlignHCenter)
@@ -334,8 +345,8 @@ class Janela(QMainWindow):
 
         v.addSpacing(18)
         self.grupo_nav = QButtonGroup(self)
-        for i, (nome, ic) in enumerate((("Deck", "deck"), ("Perfis", "layers"), ("Ações", "keyboard"),
-                                        ("Configurações", "gear"))):
+        for i, (nome, ic) in enumerate(((tr("Deck"), "deck"), (tr("Perfis"), "layers"), (tr("Ações"), "keyboard"),
+                                        (tr("Configurações"), "gear"))):
             b = com_icone(QPushButton("  " + nome), ic, "text2", 20)
             b.setProperty("k", "nav")
             b.setCheckable(True)
@@ -379,7 +390,7 @@ class Janela(QMainWindow):
             a.setChecked(nome == self.perfil)
             grupo.addAction(a)
         menu.addSeparator()
-        menu.addAction("Gerenciar perfis…", lambda: (self.mostrar(), self.ir_para(1)))  # vale também na bandeja
+        menu.addAction(tr("Gerenciar perfis…"), lambda: (self.mostrar(), self.ir_para(1)))  # vale também na bandeja
 
     # ---------- navegação e atualização ----------
     def ir_para(self, i):
@@ -413,12 +424,13 @@ class Janela(QMainWindow):
         cor = T["ok"] if i else "#55555F"
         self.led_status.setStyleSheet(f"background: {cor}; border-radius: 5px;")
         if i:
-            self.st_titulo.setText(f"{dk.MODELOS.get(i['modelo'], i['modelo'])} conectado")
+            self.st_titulo.setText(tr("{modelo} conectado", modelo=dk.MODELOS.get(i["modelo"], i["modelo"])))
             n = dk.NUM_MODELO.get(i["modelo"], "?")
-            self.st_sub.setText(f"Modelo {n} · firmware v{i['versao']} · {os.path.basename(i['porta'])}")
+            self.st_sub.setText(tr("Modelo {n} · firmware v{versao} · {porta}", n=n, versao=i["versao"],
+                                   porta=os.path.basename(i["porta"])))
         else:
-            self.st_titulo.setText("Nenhum deck conectado")
-            self.st_sub.setText(self.deck.erro if hasattr(self, "deck") and self.deck.erro else "Procurando…")
+            self.st_titulo.setText(tr("Nenhum deck conectado"))
+            self.st_sub.setText(self.deck.erro if hasattr(self, "deck") and self.deck.erro else tr("Procurando…"))
 
     def salvar(self):
         D.salvar(self.dados)
@@ -456,7 +468,7 @@ class Janela(QMainWindow):
                 self.perfil_manual = self.perfil
             self.trocar_perfil(alvo, manual=False)
             self.auto = True
-            self.notificar({"nome": f"Perfil {alvo}", "icone": "folder"}, "Pelo programa em foco")
+            self.notificar({"nome": tr("Perfil {nome}", nome=alvo), "icone": "folder"}, tr("Pelo programa em foco"))
         elif not alvo and self.auto and self.perfil_manual in self.dados["perfis"]:
             self.trocar_perfil(self.perfil_manual)
 
@@ -473,8 +485,33 @@ class Janela(QMainWindow):
                 if perfil != self.perfil:
                     self.trocar_perfil(perfil)
                 self.atualizar_tudo()
-                self.notificar({"nome": "Desfeito", "icone": "undo"}, f"Última mudança em {perfil}")
+                self.notificar({"nome": tr("Desfeito"), "icone": "undo"}, tr("Última mudança em {perfil}", perfil=perfil))
                 return
+
+    def som_arrastado(self, i, caminhos):
+        """Arquivos de áudio soltos sobre um botão desenhado: o 1º nele, os outros nos próximos botões livres."""
+        self.guardar_para_desfazer()  # um Ctrl+Z desfaz o arrasto inteiro
+        usados, sobras = D.distribuir_sons(self.dados, self.perfil, self.vista, i, caminhos)
+        p = self.dados["perfis"][self.perfil]
+        p["editado"] = D.hoje()
+        self.salvar()
+        self.atualizar_tudo()
+        if len(caminhos) == 1:
+            nome = D.acao(self.dados, p["camadas"][self.vista]["botoes"][i]["acao"])["nome"]
+            self.notificar({"nome": nome, "icone": "music"}, tr("Botão {n} · Camada {c}", n=i + 1, c=self.vista + 1))
+        else:
+            sub = tr("{n} em botões da camada {c}", n=len(usados), c=self.vista + 1)
+            if sobras:
+                sub += tr(" · {n} só na aba Sons (faltaram botões livres)", n=len(sobras))
+            self.notificar({"nome": tr("{n} sons adicionados", n=len(caminhos)), "icone": "music"}, sub)
+
+    def adicionar_sons(self, pai):
+        """Escolhe vários arquivos de uma vez e cria uma ação de som para cada. Devolve os ids criados."""
+        caminhos = QFileDialog.getOpenFileNames(pai, tr("Adicionar sons"), "", tr(som.FILTRO) + ";;" + tr("Todos (*)"))[0]
+        ids = [D.acao_som(self.dados, c) for c in caminhos if som.eh_audio(c)]
+        if ids:
+            self.salvar()
+        return ids
 
     def trocar_vinculos(self, alvo, a, b):
         """Arrastar um botão (ou pot) desenhado sobre outro troca as ações deles na camada vista."""
@@ -531,7 +568,7 @@ class Janela(QMainWindow):
             self.atualizar_tudo([self.pg_deck])
             if self.cfg["permitirNotificacoes"] and self.cfg["notificarCamada"]:
                 leds = "".join("●" if cam >> b & 1 else "○" for b in range(2))
-                self.popup.mostrar(f"Camada {cam + 1}", "layers", f"{self.perfil} · LEDs {leds}")
+                self.popup.mostrar(tr("Camada {n}", n=cam + 1), "layers", f"{self.perfil} · LEDs {leds}")
         agora = s["btns"][:-2]
         antes = self.btns_antes if len(self.btns_antes) == len(agora) else [False] * len(agora)
         self.btns_antes = agora
@@ -576,7 +613,7 @@ class Janela(QMainWindow):
             info["feito"] = True
             v = D.vinculo_cru(self.dados, self.perfil, info["cam"], "botoes", i)
             if v:
-                self._disparar(v.get("longo"), v["popup"], i, info["cam"], " · segurando")
+                self._disparar(v.get("longo"), v["popup"], i, info["cam"], tr(" · segurando"))
 
     def soltar(self, i):
         info = self.segurando.pop(i, None)
@@ -588,7 +625,7 @@ class Janela(QMainWindow):
     def _disparar(self, aid, pop, i, cam, extra=""):
         a = D.acao(self.dados, aid)
         if a:
-            self.executar(a, f"Botão {i + 1} · Camada {cam + 1}{extra}", pop, (self.perfil, cam, i))
+            self.executar(a, tr("Botão {b} · Camada {c}", b=i + 1, c=cam + 1) + extra, pop, (self.perfil, cam, i))
 
     def girar(self, i, a, pop, v, antes, fino):
         """Pot com valor absoluto (volume, brilho…) recebe a posição; os de passo (atalho, rolagem) recebem
@@ -615,7 +652,7 @@ class Janela(QMainWindow):
                 alvo = self.travados[i]
                 if (antes - alvo) * (v - alvo) > 0 and abs(v - alvo) > 0.02:  # ainda não cruzou
                     if pop:
-                        self.notificar(a, f"Pot {i + 1} · gire até {round(alvo * 100)}% para assumir", alvo)
+                        self.notificar(a, tr("Pot {n} · gire até {pct}% para assumir", n=i + 1, pct=round(alvo * 100)), alvo)
                     return
                 del self.travados[i]
             valor = dk.fino(self.aplicados.get(i, antes), v - antes) if fino else v
@@ -625,7 +662,7 @@ class Janela(QMainWindow):
             {"volume": lambda: sistema.definir_volume(a["valor"], valor), "balanco": lambda: sistema.balanco(valor),
              "brilho": lambda: sistema.brilho(valor), "mouse": lambda: sistema.velocidade_mouse(valor)}[t]()
         if pop:
-            self.notificar(a, f"Pot {i + 1} · {round(valor * 100)}%" + (" · fino" if fino else ""), valor)
+            self.notificar(a, f"Pot {i + 1} · {round(valor * 100)}%" + (tr(" · fino") if fino else ""), valor)
 
     def executar(self, a, origem="", pop=False, chave=None):
         """Roda a ação; o texto do pop-up é a origem ou, quando a ação devolve algo útil, esse algo."""
@@ -639,10 +676,10 @@ class Janela(QMainWindow):
             self._colar(v)
         elif t == "site":
             QDesktopServices.openUrl(QUrl.fromUserInput(v))
-        elif t == "sistema":
+        elif t == "sistema" and v != "parar-sons":
             if v == "mutar-mic":
                 mudo = sistema.alternar_mudo_mic()
-                texto = None if mudo is None else ("Microfone mudo" if mudo else "Microfone ligado")
+                texto = None if mudo is None else (tr("Microfone mudo") if mudo else tr("Microfone ligado"))
             else:
                 texto = sistema.trocar_dispositivo(v == "proxima-saida")
         elif t == "comando":  # em thread: um comando lento não pode travar o deck
@@ -653,12 +690,17 @@ class Janela(QMainWindow):
             try:
                 self._macro(D.ler_macro(v))
             except ValueError as e:
-                self._erro(f"Macro “{a['nome']}”: {e}")
+                self._erro(tr("Macro “{nome}”: {erro}", nome=tr(a["nome"]), erro=e))
         elif t == "perfil":
             texto = self._trocar_perfil_por_acao(v)
         elif t == "camada":
             self.ir_para_camada(v)
-            texto = f"Camada {v + 1}"
+            texto = tr("Camada {n}", n=v + 1)
+        elif t == "som":
+            if not self.sons.tocar(a["id"], v):
+                return  # o modo "apertar de novo para" parou o som, ou o arquivo sumiu (o erro já avisou)
+        elif t == "sistema" and v == "parar-sons":
+            self.sons.parar_tudo()
         elif t == "obs":
             self.obs.enviar(v["req"], dados_da_acao(v))
         elif t == "alternar":
@@ -696,7 +738,7 @@ class Janela(QMainWindow):
 
     def _fim_comando(self, a, ok, saida, pop, origem):
         if not ok:
-            sistema._falhou(f"Comando “{a['nome']}”: {saida}")
+            sistema._falhou(tr("Comando “{nome}”: {erro}", nome=tr(a["nome"]), erro=saida))
         if pop:
             self.notificar(a, saida or origem)
 
@@ -707,7 +749,7 @@ class Janela(QMainWindow):
             alvo = nomes[(i + int(alvo)) % len(nomes)]
         if alvo in nomes and alvo != self.perfil:
             self.trocar_perfil(alvo)
-        return f"Perfil {self.perfil}"
+        return tr("Perfil {nome}", nome=self.perfil)
 
     def ir_para_camada(self, c):
         self.deck.ir_para_camada(c)
@@ -718,11 +760,11 @@ class Janela(QMainWindow):
     def _erro(self, texto):
         sistema._falhou(texto)
         if self.cfg["permitirNotificacoes"]:
-            self.popup.mostrar("Não deu certo", "close", texto)
+            self.popup.mostrar(tr("Não deu certo"), "close", texto)
 
     def notificar(self, a, sub, valor=None):
         if self.cfg["permitirNotificacoes"]:
-            self.popup.mostrar(a["nome"], a["icone"], sub, valor)
+            self.popup.mostrar(tr(a["nome"]), a["icone"], sub, valor)
 
     # ---------- gaveta e modal ----------
     def abrir_gaveta(self, alvo, i):
@@ -741,52 +783,57 @@ class Janela(QMainWindow):
     # ---------- calibração e firmware ----------
     def calibrar(self):
         if not self.info:
-            QMessageBox.information(self, "Calibrar pots", "Conecte o deck para calibrar.")
+            QMessageBox.information(self, tr("Calibrar pots"), tr("Conecte o deck para calibrar."))
             return
         self.deck.iniciar_calibracao()
         m = QMessageBox(self)
-        m.setWindowTitle("Calibrar pots")
-        m.setText("Gire cada pot até o fim para um lado e depois para o outro.\nQuando terminar, clique em Concluir.")
-        ok = m.addButton("Concluir", QMessageBox.AcceptRole)
-        m.addButton("Cancelar", QMessageBox.RejectRole)
+        m.setWindowTitle(tr("Calibrar pots"))
+        m.setText(tr("Gire cada pot até o fim para um lado e depois para o outro.\nQuando terminar, clique em Concluir."))
+        ok = m.addButton(tr("Concluir"), QMessageBox.AcceptRole)
+        m.addButton(tr("Cancelar"), QMessageBox.RejectRole)
         m.exec()
         if m.clickedButton() is not ok:
             self.deck.cancelar_calibracao()
             return
         parados = self.deck.concluir_calibracao()
         if parados is None:
-            QMessageBox.warning(self, "Calibrar pots", "O deck desconectou durante a calibração. Tente de novo.")
+            QMessageBox.warning(self, tr("Calibrar pots"), tr("O deck desconectou durante a calibração. Tente de novo."))
         elif parados:
             lista = ", ".join(str(i + 1) for i in parados)
-            QMessageBox.warning(self, "Calibrar pots", f"Calibração salva, mas os pots {lista} quase não se moveram.\n"
-                                "Eles ficam na faixa padrão. Confira a solda desses pots.")
+            QMessageBox.warning(self, tr("Calibrar pots"), tr("Calibração salva, mas os pots {lista} quase não se moveram.\n"
+                                                   "Eles ficam na faixa padrão. Confira a solda desses pots.", lista=lista))
         else:
-            QMessageBox.information(self, "Calibrar pots", "Calibração salva para este aparelho.")
+            QMessageBox.information(self, tr("Calibrar pots"), tr("Calibração salva para este aparelho."))
 
     def gravar_firmware(self):
         if self.info:
-            porta, modelo = self.info["porta"], self.info["modelo"]
-        else:  # deck sem firmware válido (gravação interrompida, Nano novo): escolhe porta e modelo à mão
+            porta = self.info["porta"]
+        else:  # deck sem firmware válido (gravação interrompida, Nano novo): escolhe a porta à mão
             portas = {f"{p.device} — {p.description}": p.device for p in dk.portas_candidatas()}
             if not portas:
-                QMessageBox.information(self, "Gravar firmware", "Nenhum Arduino Nano encontrado. Conecte o deck pelo USB.")
+                QMessageBox.information(self, tr("Gravar firmware"), tr("Nenhum Arduino Nano encontrado. Conecte o deck pelo USB."))
                 return
-            escolha, ok = QInputDialog.getItem(self, "Gravar firmware", "O deck não respondeu. Em qual porta ele está?",
+            escolha, ok = QInputDialog.getItem(self, tr("Gravar firmware"), tr("O deck não respondeu. Em qual porta ele está?"),
                                                list(portas), 0, False)
             if not ok:
                 return
-            modelos = {f"{nome} (modelo {dk.NUM_MODELO[m]})": m for m, nome in dk.MODELOS.items()}
-            qual, ok = QInputDialog.getItem(self, "Gravar firmware", "Qual é o modelo do deck?", list(modelos), 0, False)
-            if not ok:
-                return
-            porta, modelo = portas[escolha], modelos[qual]
+            porta = portas[escolha]
+        # sempre pergunta o modelo: um deck com o firmware do outro modelo se identifica errado
+        modelos = {tr("{nome} (modelo {n})", nome=nome, n=dk.NUM_MODELO[m]): m for m, nome in dk.MODELOS.items()}
+        atual = next((k for k, m in modelos.items() if self.info and m == self.info["modelo"]), list(modelos)[0])
+        qual, ok = QInputDialog.getItem(self, tr("Gravar firmware"), tr("Qual é o deck físico? (o firmware tem que ser o dele)"),
+                                        list(modelos), list(modelos).index(atual), False)
+        if not ok:
+            return
+        modelo = modelos[qual]
         hexp = dk.hex_do_modelo(modelo) or QFileDialog.getOpenFileName(
-            self, "Escolha o firmware (.hex)", "", "Firmware (*.hex)")[0]
+            self, tr("Escolha o firmware (.hex)"), "", "Firmware (*.hex)")[0]
         if not hexp:
             return
-        if QMessageBox.question(self, "Gravar firmware",
-                                f"Gravar {os.path.basename(hexp)} no {dk.MODELOS.get(modelo, modelo)} em {porta}?\n"
-                                "O deck fica desconectado por alguns segundos.") != QMessageBox.Yes:
+        if QMessageBox.question(self, tr("Gravar firmware"),
+                                tr("Gravar {arquivo} no {modelo} em {porta}?\n"
+                                   "O deck fica desconectado por alguns segundos.", arquivo=os.path.basename(hexp),
+                                   modelo=dk.MODELOS.get(modelo, modelo), porta=porta)) != QMessageBox.Yes:
             return
         self.gravando = True
         self.pg_config.atualizar()
@@ -796,8 +843,9 @@ class Janela(QMainWindow):
     def fim_firmware(self, ok, saida):
         self.gravando = False
         self.pg_config.atualizar()
-        m = QMessageBox(QMessageBox.Information if ok else QMessageBox.Warning, "Gravar firmware",
-                        "Firmware gravado. O deck vai reconectar sozinho." if ok else "A gravação falhou.", parent=self)
+        m = QMessageBox(QMessageBox.Information if ok else QMessageBox.Warning, tr("Gravar firmware"),
+                        tr("Firmware gravado. O deck vai reconectar sozinho.") if ok else tr("A gravação falhou."),
+                        parent=self)
         m.setDetailedText(saida[-3000:])
         m.exec()
 
@@ -808,17 +856,17 @@ class Janela(QMainWindow):
         menu = QMenu()
         self._tray_estado = menu.addAction("")
         self._tray_estado.setEnabled(False)
-        camadas = menu.addMenu("Ir para a camada")
+        camadas = menu.addMenu(tr("Ir para a camada"))
         for c in range(D.N_CAMADAS):
-            camadas.addAction(f"Camada {c + 1}", lambda c=c: self.info and self.ir_para_camada(c))
+            camadas.addAction(tr("Camada {n}", n=c + 1), lambda c=c: self.info and self.ir_para_camada(c))
         menu.aboutToShow.connect(lambda: self._tray_estado.setText(
-            f"{self.perfil} · Camada {self.camada_hw + 1}" + ("" if self.info else " · sem deck")))
+            tr("{perfil} · Camada {n}", perfil=self.perfil, n=self.camada_hw + 1) + ("" if self.info else tr(" · sem deck"))))
         menu.addSeparator()
-        menu.addAction("Abrir", self.mostrar)
-        perfis = menu.addMenu("Perfis")
+        menu.addAction(tr("Abrir"), self.mostrar)
+        perfis = menu.addMenu(tr("Perfis"))
         perfis.aboutToShow.connect(lambda: self._menu_perfis(perfis))
         menu.addSeparator()
-        menu.addAction("Sair", self.sair)
+        menu.addAction(tr("Sair"), self.sair)
         self._menu_bandeja = menu
         self.tray.setContextMenu(menu)
         self.tray.activated.connect(lambda r: r == QSystemTrayIcon.Trigger and self.mostrar())
@@ -842,6 +890,13 @@ class Janela(QMainWindow):
         self.tray.hide()
         QApplication.quit()
 
+    def reiniciar(self):
+        """Fecha e abre de novo (para trocar o idioma): a trava de instância única é solta antes."""
+        self.sair()  # quit() só sai depois que a função volta ao laço de eventos
+        trava.unlock()
+        cmd = sistema.comando_do_app()  # também cobre o AppImage, que some quando este processo sai
+        QProcess.startDetached(cmd[0], cmd[1:])
+
 
 # ======================= páginas =======================
 
@@ -860,14 +915,14 @@ class PaginaDeck(Pagina):
         botoes = QWidget()
         hb = QHBoxLayout(botoes)
         hb.setContentsMargins(0, 0, 0, 0)
-        self.bt_desfazer = botao(" Desfazer", icone="undo")
-        self.bt_desfazer.setToolTip("Desfaz a última mudança de ação (Ctrl+Z)")
+        self.bt_desfazer = botao(" " + tr("Desfazer"), icone="undo")
+        self.bt_desfazer.setToolTip(tr("Desfaz a última mudança de ação (Ctrl+Z)"))
         self.bt_desfazer.clicked.connect(j.desfazer)
-        self.bt_teste = botao(" Modo teste", icone="dial")
+        self.bt_teste = botao(" " + tr("Modo teste"), icone="dial")
         self.bt_teste.setCheckable(True)
-        self.bt_teste.setToolTip("Mostra o valor bruto dos pots e os botões apertados, sem executar nada")
+        self.bt_teste.setToolTip(tr("Mostra o valor bruto dos pots e os botões apertados, sem executar nada"))
         self.bt_teste.toggled.connect(self._teste)
-        cal = botao(" Calibrar", icone="dial")
+        cal = botao(" " + tr("Calibrar"), icone="dial")
         cal.clicked.connect(j.calibrar)
         for b in (self.bt_desfazer, self.bt_teste, cal):
             hb.addWidget(b)
@@ -877,7 +932,7 @@ class PaginaDeck(Pagina):
         self.area = QWidget()
         self.grade = QGridLayout(self.area)
         self.grade.setContentsMargins(0, 0, 0, 0)
-        self.aviso = rotulo("Conecte o EJ//DECK", "aviso")
+        self.aviso = rotulo(tr("Conecte o EJ//DECK"), "aviso")
         self.v.addWidget(self.area, 0, Qt.AlignLeft | Qt.AlignTop)
         self.v.addStretch()
         self.modelo = self.corpo = None
@@ -901,7 +956,9 @@ class PaginaDeck(Pagina):
                 w.indice = i
                 w.clicked.connect(lambda _=False, alvo=alvo, i=i: self.j.abrir_gaveta(alvo, i))
                 w.ao_soltar = lambda a, b, alvo=alvo: self.j.trocar_vinculos(alvo, a, b)
-                w.setToolTip("Clique para escolher a ação; arraste sobre outro para trocar as ações dos dois")
+                if alvo == "botoes":
+                    w.ao_soltar_arquivo = lambda caminho, i=i: self.j.som_arrastado(i, caminho)
+                w.setToolTip(tr("Clique para escolher a ação; arraste sobre outro para trocar as ações dos dois"))
         v = QVBoxLayout(c)
         v.setContentsMargins(30, 66, 30, 24)
         if lauradeck:  # grade 3×3 de botões à esquerda, pots 2×2 à direita
@@ -928,7 +985,7 @@ class PaginaDeck(Pagina):
         v.addStretch()
         rodape = QHBoxLayout()
         nome = dk.MODELOS.get(modelo, modelo)
-        resumo = QLabel(f"{nome} · {n_pots} pots · {n_btns} botões · MODE · SHIFT")
+        resumo = QLabel(tr("{nome} · {pots} pots · {botoes} botões · MODE · SHIFT", nome=nome, pots=n_pots, botoes=n_btns))
         resumo.setStyleSheet("color: #6E6E78; font-size: 13px; font-weight: 600;")
         rodape.addWidget(resumo)
         rodape.addStretch()
@@ -945,11 +1002,11 @@ class PaginaDeck(Pagina):
         j = self.j
         if self.modelo != j.modelo:
             self.montar(j.modelo)
-        self.titulo.setText(f"Camada {j.vista + 1}" + (" · modo teste" if j.modo_teste else ""))
+        self.titulo.setText(tr("Camada {n}", n=j.vista + 1) + (tr(" · modo teste") if j.modo_teste else ""))
         v1 = j.info and j.info["versao"] == 1
-        self.sub.setText("Modo teste: mostra o valor bruto de cada pot (0–1023) e os botões apertados. Nenhuma ação "
-                         "é executada." if j.modo_teste else
-                         SUBTITULO + (" Atualize o firmware para ver a camada nos LEDs." if v1 else ""))
+        self.sub.setText(tr("Modo teste: mostra o valor bruto de cada pot (0–1023) e os botões apertados. Nenhuma ação "
+                            "é executada.") if j.modo_teste else
+                         tr(SUBTITULO) + (tr(" Atualize o firmware para ver a camada nos LEDs.") if v1 else ""))
         self.bt_desfazer.setEnabled(bool(j.historico))
         for p in self.pots:
             p.bruto = None
@@ -961,8 +1018,8 @@ class PaginaDeck(Pagina):
                     alt = a and a["tipo"] == "alternar"
                     w.alt = j.alternancias.get((j.perfil, j.vista, i), 0) + 1 if alt else None
                     longo = D.acao(j.dados, (D.vinculo_cru(j.dados, j.perfil, j.vista, alvo, i) or {}).get("longo"))
-                    w.setToolTip(f"Ao segurar: {longo['nome']}" if longo else "")
-                w.definir(nome=a["nome"] if a else "Livre", ic=a["icone"] if a else None)
+                    w.setToolTip(tr("Ao segurar: {nome}", nome=tr(longo["nome"])) if longo else "")
+                w.definir(nome=tr(a["nome"]) if a else tr("Livre"), ic=a["icone"] if a else None)
         efeito = None
         if not j.info:
             efeito = QGraphicsOpacityEffect(self.corpo)
@@ -1000,13 +1057,13 @@ class PaginaPerfis(Pagina):
         botoes = QWidget()
         hb = QHBoxLayout(botoes)
         hb.setContentsMargins(0, 0, 0, 0)
-        importar = botao(" Importar", icone="import")
+        importar = botao(" " + tr("Importar"), icone="import")
         importar.clicked.connect(self.importar)
-        novo = botao("+ Novo perfil", primario=True)
+        novo = botao(tr("+ Novo perfil"), primario=True)
         novo.clicked.connect(self.novo)
         hb.addWidget(importar)
         hb.addWidget(novo)
-        h, *_ = cabecalho("Perfis", "Cada perfil guarda 4 camadas, trocadas pelo MODE do deck.", botoes)
+        h, *_ = cabecalho(tr("Perfis"), tr("Cada perfil guarda 4 camadas, trocadas pelo MODE do deck."), botoes)
         self.v.addLayout(h)
         self.v.addSpacing(22)
         conteudo = QWidget()
@@ -1044,14 +1101,15 @@ class PaginaPerfis(Pagina):
         else:
             col.addWidget(rotulo(nome, "tcartao"))
             ed = p.get("editado", "")
-            col.addWidget(rotulo("Editado hoje" if ed == D.hoje() else f"Editado {'/'.join(reversed(ed.split('-')))}", "sub2"))
+            col.addWidget(rotulo(tr("Editado hoje") if ed == D.hoje() else
+                                 tr("Editado {data}", data="/".join(reversed(ed.split("-")))), "sub2"))
             if p.get("programas"):
-                col.addWidget(rotulo("Ativa com: " + ", ".join(p["programas"]), "sub2"))
+                col.addWidget(rotulo(tr("Ativa com: {programas}", programas=", ".join(p["programas"])), "sub2"))
         topo.addLayout(col, 1)
         if ativo:
-            topo.addWidget(rotulo("Ativo", "badge"), 0, Qt.AlignTop)
+            topo.addWidget(rotulo(tr("Ativo"), "badge"), 0, Qt.AlignTop)
         elif self.renomeando != nome:
-            usar = botao("Usar")
+            usar = botao(tr("Usar"))
             usar.clicked.connect(lambda: j.trocar_perfil(nome))
             topo.addWidget(usar, 0, Qt.AlignTop)
         v.addLayout(topo)
@@ -1060,8 +1118,8 @@ class PaginaPerfis(Pagina):
         chips.setSpacing(6)
         for c, cam in enumerate(p["camadas"]):
             n = sum(1 for x in cam["pots"] + cam["botoes"] if x)
-            chip = rotulo(f"Camada {c + 1}", "chip" if n else "chipcinza")
-            chip.setToolTip(f"{n} pots e botões configurados")
+            chip = rotulo(tr("Camada {n}", n=c + 1), "chip" if n else "chipcinza")
+            chip.setToolTip(tr("{n} pots e botões configurados", n=n))
             chips.addWidget(chip)
         chips.addStretch()
         v.addLayout(chips)
@@ -1070,17 +1128,17 @@ class PaginaPerfis(Pagina):
         rod.setSpacing(4)
         if self.renomeando == nome:
             rod.addStretch()
-            canc, ok = botao("Cancelar"), botao("Salvar", primario=True)
+            canc, ok = botao(tr("Cancelar")), botao(tr("Salvar"), primario=True)
             canc.clicked.connect(lambda: self._renomear_em(None))
             ok.clicked.connect(lambda: self.renomear(nome, campo.text()))
             rod.addWidget(canc)
             rod.addWidget(ok)
         else:
-            for ic, dica, f_ in (("pencil", "Renomear", lambda: self._renomear_em(nome)),
-                                 ("copy", "Duplicar", lambda: self.duplicar(nome)),
-                                 ("app", "Programas que ativam este perfil sozinho", lambda: self.programas(nome)),
-                                 ("export", "Exportar para um arquivo .json", lambda: self.exportar(nome)),
-                                 ("trash", "Excluir" if not ativo else "O perfil ativo não pode ser excluído",
+            for ic, dica, f_ in (("pencil", tr("Renomear"), lambda: self._renomear_em(nome)),
+                                 ("copy", tr("Duplicar"), lambda: self.duplicar(nome)),
+                                 ("app", tr("Programas que ativam este perfil sozinho"), lambda: self.programas(nome)),
+                                 ("export", tr("Exportar para um arquivo .json"), lambda: self.exportar(nome)),
+                                 ("trash", tr("Excluir") if not ativo else tr("O perfil ativo não pode ser excluído"),
                                   lambda: self.excluir(nome))):
                 b = botao_icone(ic, dica)
                 b.clicked.connect(f_)
@@ -1099,7 +1157,7 @@ class PaginaPerfis(Pagina):
         if not nome:
             return None
         if nome != atual and nome in self.j.dados["perfis"]:
-            QMessageBox.warning(self, "Perfis", f"Já existe um perfil chamado “{nome}”.")
+            QMessageBox.warning(self, tr("Perfis"), tr("Já existe um perfil chamado “{nome}”.", nome=nome))
             return None
         return nome
 
@@ -1121,7 +1179,7 @@ class PaginaPerfis(Pagina):
         self.j.atualizar_tudo()
 
     def novo(self):
-        nome, ok = QInputDialog.getText(self, "Novo perfil", "Nome do perfil:")
+        nome, ok = QInputDialog.getText(self, tr("Novo perfil"), tr("Nome do perfil:"))
         nome = ok and self._nome_valido(nome)
         if nome:
             D.novo_perfil(self.j.dados, nome, self.j.modelo)
@@ -1130,8 +1188,8 @@ class PaginaPerfis(Pagina):
     def programas(self, nome):
         p = self.j.dados["perfis"][nome]
         texto, ok = QInputDialog.getText(
-            self, "Perfil por programa", "Quando um destes programas estiver em foco, este perfil é ativado.\n"
-            "Separe com vírgula (ex.: resolve, premiere). Vazio desliga.", text=", ".join(p.get("programas", [])))
+            self, tr("Perfil por programa"), tr("Quando um destes programas estiver em foco, este perfil é ativado.\n"
+                                         "Separe com vírgula (ex.: resolve, premiere). Vazio desliga."), text=", ".join(p.get("programas", [])))
         if ok:
             p["programas"] = [x.strip().lower() for x in texto.split(",") if x.strip()]
             self.j.salvar()
@@ -1139,15 +1197,17 @@ class PaginaPerfis(Pagina):
             self.atualizar()
 
     def exportar(self, nome):
-        caminho = QFileDialog.getSaveFileName(self, "Exportar perfil", f"{nome}.ejdeck.json", "Perfil do EJ//DECK (*.json)")[0]
+        caminho = QFileDialog.getSaveFileName(self, tr("Exportar perfil"), f"{nome}.ejdeck.json",
+                                              tr("Perfil do EJ//DECK (*.json)"))[0]
         if caminho:
             import json
             with open(caminho, "w", encoding="utf-8") as f:
                 json.dump(D.exportar_perfil(self.j.dados, nome), f, indent=2, ensure_ascii=False)
-            QMessageBox.information(self, "Exportar perfil", f"Perfil “{nome}” salvo em {caminho}.")
+            QMessageBox.information(self, tr("Exportar perfil"), tr("Perfil “{nome}” salvo em {caminho}.", nome=nome,
+                                                                     caminho=caminho))
 
     def importar(self):
-        caminho = QFileDialog.getOpenFileName(self, "Importar perfil", "", "Perfil do EJ//DECK (*.json)")[0]
+        caminho = QFileDialog.getOpenFileName(self, tr("Importar perfil"), "", tr("Perfil do EJ//DECK (*.json)"))[0]
         if not caminho:
             return
         import json
@@ -1157,25 +1217,26 @@ class PaginaPerfis(Pagina):
             perigosas = D.acoes_perigosas(obj)
             if perigosas:  # perfil de outra pessoa pode rodar qualquer coisa no seu computador
                 lista = "\n".join(f"• {n} ({t}): {v[:80]}" for n, t, v in perigosas)
-                if QMessageBox.warning(self, "Importar perfil", "Este perfil tem ações que rodam comandos ou abrem "
-                                       f"programas no seu computador:\n\n{lista}\n\nSó importe se confia em quem mandou. "
-                                       "Importar?", QMessageBox.Yes | QMessageBox.No, QMessageBox.No) != QMessageBox.Yes:
+                if QMessageBox.warning(self, tr("Importar perfil"), tr("Este perfil tem ações que rodam comandos ou abrem "
+                                       "programas no seu computador:\n\n{lista}\n\nSó importe se confia em quem mandou. "
+                                       "Importar?", lista=lista), QMessageBox.Yes | QMessageBox.No, QMessageBox.No) != QMessageBox.Yes:
                     return
             nome = D.importar_perfil(self.j.dados, obj)
         except (OSError, ValueError) as e:  # json.JSONDecodeError é ValueError
-            QMessageBox.warning(self, "Importar perfil", f"Não deu para importar: {e}")
+            QMessageBox.warning(self, tr("Importar perfil"), tr("Não deu para importar: {erro}", erro=e))
             return
         self.j.salvar()
         self.j.atualizar_foco()
         modelo = self.j.dados["perfis"][nome]["modelo"]
-        outro = "" if modelo == self.j.modelo else f"\nEle é do {dk.MODELOS.get(modelo, modelo)} e aparece quando esse deck for conectado."
-        QMessageBox.information(self, "Importar perfil", f"Perfil “{nome}” importado.{outro}")
+        outro = "" if modelo == self.j.modelo else tr("\nEle é do {modelo} e aparece quando esse deck for conectado.",
+                                                      modelo=dk.MODELOS.get(modelo, modelo))
+        QMessageBox.information(self, tr("Importar perfil"), tr("Perfil “{nome}” importado.", nome=nome) + outro)
         self.j.atualizar_tudo()
 
     def duplicar(self, nome):
-        n, novo = 2, f"{nome} (cópia)"
+        n, novo = 2, tr("{nome} (cópia)", nome=nome)
         while novo in self.j.dados["perfis"]:
-            novo, n = f"{nome} (cópia {n})", n + 1
+            novo, n = tr("{nome} (cópia {n})", nome=nome, n=n), n + 1
         p = copy.deepcopy(self.j.dados["perfis"][nome])
         p["editado"] = D.hoje()
         self.j.dados["perfis"][novo] = p
@@ -1185,7 +1246,8 @@ class PaginaPerfis(Pagina):
     def excluir(self, nome):
         if nome == self.j.perfil:
             return
-        if QMessageBox.question(self, "Excluir perfil", f"Excluir o perfil “{nome}”? Isso não pode ser desfeito.") == QMessageBox.Yes:
+        if QMessageBox.question(self, tr("Excluir perfil"), tr("Excluir o perfil “{nome}”? Isso não pode ser desfeito.",
+                                                                nome=nome)) == QMessageBox.Yes:
             del self.j.dados["perfis"][nome]
             self.j.salvar()
             self.atualizar()
@@ -1194,9 +1256,18 @@ class PaginaPerfis(Pagina):
 class PaginaAcoes(Pagina):
     def __init__(self, j):
         super().__init__(j)
-        nova = botao("+ Nova ação", primario=True)
+        botoes = QWidget()
+        hb = QHBoxLayout(botoes)
+        hb.setContentsMargins(0, 0, 0, 0)
+        sons = botao(tr(" Adicionar sons"), icone="music")
+        sons.setToolTip(tr("Escolha vários arquivos de áudio de uma vez; cada um vira uma ação na aba Sons"))
+        sons.clicked.connect(lambda: j.adicionar_sons(self) and self.atualizar())
+        nova = botao(tr("+ Nova ação"), primario=True)
         nova.clicked.connect(lambda: j.nova_acao(ao_criar=lambda _: self.atualizar()))
-        h, *_ = cabecalho("Ações", "As ações prontas e as que você criou. Escolha qual usar clicando num pot ou botão do Deck.", nova)
+        hb.addWidget(sons)
+        hb.addWidget(nova)
+        h, *_ = cabecalho(tr("Ações"), tr("As ações prontas e as que você criou. Escolha qual usar clicando num pot ou botão "
+                                         "do Deck."), botoes)
         self.v.addLayout(h)
         self.v.addSpacing(22)
         conteudo = QWidget()
@@ -1208,7 +1279,7 @@ class PaginaAcoes(Pagina):
 
     def atualizar(self):
         limpar(self.lista)
-        acoes = sorted(self.j.dados["acoes"], key=lambda a: (a["id"] in self.prontas, a["alvo"], a["nome"].lower()))
+        acoes = sorted(self.j.dados["acoes"], key=lambda a: (a["id"] in self.prontas, a["alvo"], tr(a["nome"]).lower()))
         for a in acoes:
             f = QFrame()
             f.setProperty("k", "cartao")
@@ -1219,14 +1290,14 @@ class PaginaAcoes(Pagina):
             h.addSpacing(10)
             col = QVBoxLayout()
             col.setSpacing(1)
-            col.addWidget(rotulo(a["nome"], "item"))
+            col.addWidget(rotulo(tr(a["nome"]), "item"))
             col.addWidget(rotulo(descricao(a), "sub2"))
             h.addLayout(col, 1)
-            h.addWidget(rotulo("Pot" if a["alvo"] == "pot" else "Botão", "chipcinza"))
+            h.addWidget(rotulo("Pot" if a["alvo"] == "pot" else tr("Botão"), "chipcinza"))
             if a["id"] in self.prontas:
-                h.addWidget(rotulo("Pronta", "chipcinza"))
+                h.addWidget(rotulo(tr("Pronta"), "chipcinza"))
             else:
-                ed, ex = botao_icone("pencil", "Editar"), botao_icone("trash", "Excluir")
+                ed, ex = botao_icone("pencil", tr("Editar")), botao_icone("trash", tr("Excluir"))
                 ed.clicked.connect(lambda _=False, a=a: self.j.nova_acao(a["alvo"], a, lambda _: self.j.atualizar_tudo()))
                 ex.clicked.connect(lambda _=False, a=a: self.excluir(a))
                 h.addWidget(ed)
@@ -1235,8 +1306,8 @@ class PaginaAcoes(Pagina):
         self.lista.addStretch()
 
     def excluir(self, a):
-        if QMessageBox.question(self, "Excluir ação", f"Excluir “{a['nome']}”? Os pots e botões que usam essa ação "
-                                "ficam livres.") == QMessageBox.Yes:
+        if QMessageBox.question(self, tr("Excluir ação"), tr("Excluir “{nome}”? Os pots e botões que usam essa ação "
+                                                            "ficam livres.", nome=a["nome"])) == QMessageBox.Yes:
             D.remover_acao(self.j.dados, a["id"])
             self.j.salvar()
             self.j.atualizar_tudo()
@@ -1245,7 +1316,7 @@ class PaginaAcoes(Pagina):
 class PaginaConfig(Pagina):
     def __init__(self, j):
         super().__init__(j)
-        h, *_ = cabecalho("Configurações", "Aparência, sistema e o deck conectado.")
+        h, *_ = cabecalho(tr("Configurações"), tr("Aparência, sistema e o deck conectado."))
         self.v.addLayout(h)
         self.v.addSpacing(20)
         conteudo = QWidget()
@@ -1269,12 +1340,12 @@ class PaginaConfig(Pagina):
         limpar(self.col)
         j, cfg = self.j, self.j.cfg
         # --- aparência ---
-        v = self.cartao("Aparência")
-        v.addWidget(rotulo("TEMA", "secao"))
+        v = self.cartao(tr("Aparência"))
+        v.addWidget(rotulo(tr("TEMA"), "secao"))
         temas = QHBoxLayout()
-        for chave, nome, ic, cores in (("escuro", "Escuro", "moon", ("#1E1E1E", "#26262A")),
-                                       ("claro", "Claro", "sun", ("#F5F5F7", "#FFFFFF")),
-                                       ("sistema", "Sistema", "monitor", ("#1E1E1E", "#F5F5F7"))):
+        for chave, nome, ic, cores in (("escuro", tr("Escuro"), "moon", ("#1E1E1E", "#26262A")),
+                                       ("claro", tr("Claro"), "sun", ("#F5F5F7", "#FFFFFF")),
+                                       ("sistema", tr("Sistema"), "monitor", ("#1E1E1E", "#F5F5F7"))):
             c = W.CartaoTema(nome, ic, cores)
             c.setChecked(cfg["tema"] == chave)
             c.clicked.connect(lambda _=False, k=chave: self._mudar("tema", k))
@@ -1282,18 +1353,18 @@ class PaginaConfig(Pagina):
         temas.addStretch()
         v.addLayout(temas)
         v.addSpacing(6)
-        v.addWidget(rotulo("COR DE DESTAQUE", "secao"))
+        v.addWidget(rotulo(tr("COR DE DESTAQUE"), "secao"))
         cores = QHBoxLayout()
         cores.setSpacing(6)
         prontas = [c for _, c in W.CORES_PRONTAS]
         for nome, cor in W.CORES_PRONTAS:
             b = W.BolinhaCor(cor)
-            b.setToolTip(nome)
+            b.setToolTip(tr(nome))
             b.setChecked(cfg["destaque"].upper() == cor)
             b.clicked.connect(lambda _=False, c=cor: self._mudar("destaque", c))
             cores.addWidget(b)
         mais = W.BolinhaCor(None)
-        mais.setToolTip("Cor personalizada")
+        mais.setToolTip(tr("Cor personalizada"))
         cores.addWidget(mais)
         cores.addStretch()
         amostra = QLabel()
@@ -1301,7 +1372,7 @@ class PaginaConfig(Pagina):
         hexa = QLineEdit(cfg["destaque"] if cfg["destaque"].upper() not in prontas else "")
         hexa.setPlaceholderText("#RRGGBB")
         hexa.setFixedWidth(110)
-        aplicar = botao("Aplicar")
+        aplicar = botao(tr("Aplicar"))
 
         def pintar(t):
             ok = QColor.isValidColorName(t) and t.startswith("#") and len(t) == 7
@@ -1316,18 +1387,26 @@ class PaginaConfig(Pagina):
         cores.addWidget(hexa)
         cores.addWidget(aplicar)
         v.addLayout(cores)
+        v.addSpacing(6)
+        v.addWidget(rotulo(tr("IDIOMA"), "secao"))
+        idioma = combo([("Português", "pt"), ("English", "en")], i18n.IDIOMA)
+        idioma.currentIndexChanged.connect(lambda _: self._idioma(idioma.currentData()))
+        v.addWidget(idioma, 0, Qt.AlignLeft)
 
         # --- sistema ---
-        v = self.cartao("Sistema")
+        v = self.cartao(tr("Sistema"))
         for chave, ic, titulo, desc in (
-                ("iniciarComPC", "power", "Iniciar com o PC", "Abre o EJ//DECK quando você entra no sistema"),
-                ("fecharParaBandeja", "tray", "Fechar para a bandeja", "O X esconde a janela e o deck continua funcionando"),
-                ("permitirNotificacoes", "bell", "Permitir notificações", "Liga os pop-ups das ações marcadas com notificação"),
-                ("notificarCamada", "layers", "Avisar ao trocar de camada", "Mostra um pop-up com a camada nova quando você aperta MODE"),
-                ("shiftFino", "dial", "SHIFT faz ajuste fino", "Segurando SHIFT, o pot anda devagar em vez de travar"),
-                ("retomarPot", "volume", "Retomar o pot sem pulo",
-                 "Ao trocar de camada, o pot só volta a agir quando passa pelo valor que tinha"),
-                ("ledMicMudo", "micoff", "LED SHIFT pisca com o microfone mudo", "Só no firmware v2")):
+                ("iniciarComPC", "power", tr("Iniciar com o PC"), tr("Abre o EJ//DECK quando você entra no sistema")),
+                ("fecharParaBandeja", "tray", tr("Fechar para a bandeja"),
+                 tr("O X esconde a janela e o deck continua funcionando")),
+                ("permitirNotificacoes", "bell", tr("Permitir notificações"),
+                 tr("Liga os pop-ups das ações marcadas com notificação")),
+                ("notificarCamada", "layers", tr("Avisar ao trocar de camada"),
+                 tr("Mostra um pop-up com a camada nova quando você aperta MODE")),
+                ("shiftFino", "dial", tr("SHIFT faz ajuste fino"), tr("Segurando SHIFT, o pot anda devagar em vez de travar")),
+                ("retomarPot", "volume", tr("Retomar o pot sem pulo"),
+                 tr("Ao trocar de camada, o pot só volta a agir quando passa pelo valor que tinha")),
+                ("ledMicMudo", "micoff", tr("LED SHIFT pisca com o microfone mudo"), tr("Só no firmware v2"))):
             h = QHBoxLayout()
             h.addWidget(caixa_icone(ic, False, 40, 20))
             h.addSpacing(10)
@@ -1343,11 +1422,12 @@ class PaginaConfig(Pagina):
 
         # --- OBS ---
         v = self.cartao("OBS")
-        v.addWidget(rotulo("Para as ações de OBS. No OBS, ligue Ferramentas > Configurações do servidor WebSocket.", "sub2"))
+        v.addWidget(rotulo(tr("Para as ações de OBS. No OBS, ligue Ferramentas > Configurações do servidor WebSocket."),
+                           "sub2"))
         o = cfg["obs"]
         campos = {}
         h = QHBoxLayout()
-        for chave, rot, larg in (("host", "Endereço", 160), ("porta", "Porta", 80), ("senha", "Senha", 180)):
+        for chave, rot, larg in (("host", tr("Endereço"), 160), ("porta", tr("Porta"), 80), ("senha", tr("Senha"), 180)):
             col = QVBoxLayout()
             col.setSpacing(4)
             col.addWidget(rotulo(rot.upper(), "secao"))
@@ -1356,17 +1436,17 @@ class PaginaConfig(Pagina):
             col.addWidget(campos[chave])
             h.addLayout(col)
         campos["senha"].setEchoMode(QLineEdit.Password)
-        testar = botao("Salvar e testar")
+        testar = botao(tr("Salvar e testar"))
         testar.clicked.connect(lambda: self._salvar_obs(campos))
         h.addWidget(testar, 0, Qt.AlignBottom)
         h.addStretch()
         v.addLayout(h)
 
         # --- dispositivo ---
-        v = self.cartao("Dispositivo")
+        v = self.cartao(tr("Dispositivo"))
         i = j.info
-        linhas = [("Modelo", f"{dk.MODELOS.get(i['modelo'], i['modelo'])} ({i['modelo']})" if i else "—"),
-                  ("Firmware", f"v{i['versao']}" if i else "—"), ("Porta", i["porta"] if i else "—")]
+        linhas = [(tr("Modelo"), f"{dk.MODELOS.get(i['modelo'], i['modelo'])} ({i['modelo']})" if i else "—"),
+                  ("Firmware", f"v{i['versao']}" if i else "—"), (tr("Porta"), i["porta"] if i else "—")]
         for rot, val in linhas:
             h = QHBoxLayout()
             r = rotulo(rot, "sub")
@@ -1375,22 +1455,22 @@ class PaginaConfig(Pagina):
             h.addWidget(rotulo(val, "item"), 1)
             v.addLayout(h)
         h = QHBoxLayout()
-        cal = botao(" Calibrar pots", icone="dial")
+        cal = botao(" " + tr("Calibrar pots"), icone="dial")
         cal.clicked.connect(j.calibrar)
-        fw = botao("Gravando…" if j.gravando else "Gravar firmware")
+        fw = botao(tr("Gravando…") if j.gravando else tr("Gravar firmware"))
         fw.setEnabled(not j.gravando)
         fw.clicked.connect(j.gravar_firmware)
         h.addWidget(cal)
         h.addWidget(fw)
         if not dk.WINDOWS:
-            perm = botao("Instalar permissões (Linux)")
-            perm.setToolTip("Instala a regra udev que libera a porta do deck e o teclado virtual sem sudo")
+            perm = botao(tr("Instalar permissões (Linux)"))
+            perm.setToolTip(tr("Instala a regra udev que libera a porta do deck e o teclado virtual sem sudo"))
             perm.clicked.connect(self.instalar_permissoes)
             h.addWidget(perm)
         h.addStretch()
         v.addLayout(h)
         if sistema.ERROS:
-            v.addWidget(rotulo("PROBLEMAS", "secao"))
+            v.addWidget(rotulo(tr("PROBLEMAS"), "secao"))
             for e in sistema.ERROS[-5:]:
                 l = rotulo(e, "sub2")
                 l.setWordWrap(True)
@@ -1403,7 +1483,7 @@ class PaginaConfig(Pagina):
             try:
                 sistema.iniciar_com_pc(valor)
             except OSError as e:
-                QMessageBox.warning(self, "Iniciar com o PC", f"Não deu para mudar: {e}")
+                QMessageBox.warning(self, tr("Iniciar com o PC"), tr("Não deu para mudar: {erro}", erro=e))
                 valor = not valor
         cfg[chave] = valor
         self.j.salvar()
@@ -1412,10 +1492,19 @@ class PaginaConfig(Pagina):
         elif chave == "iniciarComPC":
             self.atualizar()
 
+    def _idioma(self, idioma):
+        if idioma == i18n.IDIOMA:
+            return
+        self.j.cfg["idioma"] = idioma
+        self.j.salvar()
+        i18n.definir(idioma)  # o aviso já sai no idioma novo
+        QMessageBox.information(self, tr("Idioma"), tr("O EJ//DECK vai reiniciar para trocar o idioma."))
+        self.j.reiniciar()
+
     def _salvar_obs(self, campos):
         porta = campos["porta"].text().strip()
         if not porta.isdigit():
-            QMessageBox.warning(self, "OBS", "A porta é um número (o padrão do OBS é 4455).")
+            QMessageBox.warning(self, "OBS", tr("A porta é um número (o padrão do OBS é 4455)."))
             return
         # update no mesmo dict: o cliente do OBS guarda a referência
         self.j.cfg["obs"].update(host=campos["host"].text().strip() or "localhost", porta=int(porta),
@@ -1427,17 +1516,18 @@ class PaginaConfig(Pagina):
     def instalar_permissoes(self):
         regra = dk.get_resource_path(os.path.join("packaging", "linux", "60-ejdeck.rules"))
         import subprocess
-        if QMessageBox.question(self, "Permissões", "Isto instala uma regra do sistema (pede sua senha) que libera a porta "
-                                "do deck e o teclado virtual /dev/uinput para o seu usuário.\nCom o /dev/uinput, qualquer "
-                                "programa seu pode simular teclado e mouse. Continuar?") != QMessageBox.Yes:
+        if QMessageBox.question(self, tr("Permissões"), tr(
+                "Isto instala uma regra do sistema (pede sua senha) que libera a porta "
+                "do deck e o teclado virtual /dev/uinput para o seu usuário.\nCom o /dev/uinput, qualquer "
+                "programa seu pode simular teclado e mouse. Continuar?")) != QMessageBox.Yes:
             return
         # o caminho vai como argumento ($1), nunca dentro do comando que roda como root
         r = subprocess.run(["pkexec", "sh", "-c", 'install -m0644 "$1" /etc/udev/rules.d/60-ejdeck.rules && '
                             "udevadm control --reload && udevadm trigger", "sh", regra], capture_output=True, text=True)
         if r.returncode == 0:
-            QMessageBox.information(self, "Permissões", "Regra instalada. Desconecte e conecte o deck de novo.")
+            QMessageBox.information(self, tr("Permissões"), tr("Regra instalada. Desconecte e conecte o deck de novo."))
         else:
-            QMessageBox.warning(self, "Permissões", f"Não instalou: {r.stderr.strip() or 'cancelado'}")
+            QMessageBox.warning(self, tr("Permissões"), tr("Não instalou: {erro}", erro=r.stderr.strip() or tr("cancelado")))
 
 
 # ======================= gaveta de ação =======================
@@ -1458,7 +1548,7 @@ class GavetaAcao(QFrame):
         v.setContentsMargins(24, 22, 24, 22)
         v.setSpacing(0)
         topo = QHBoxLayout()
-        topo.addWidget(rotulo(f"{'Pot' if alvo == 'pots' else 'Botão'} {i + 1}", "titulo2"))
+        topo.addWidget(rotulo(f"Pot {i + 1}" if alvo == "pots" else tr("Botão {n}", n=i + 1), "titulo2"))
         topo.addStretch()
         fechar = com_icone(QPushButton(), "close", "text2", 18)
         fechar.setProperty("k", "fechar")
@@ -1466,15 +1556,15 @@ class GavetaAcao(QFrame):
         topo.addWidget(fechar)
         v.addLayout(topo)
         v.addSpacing(8)
-        v.addWidget(rotulo(f"Camada {self.vista + 1}", "chip"), 0, Qt.AlignLeft)
+        v.addWidget(rotulo(tr("Camada {n}", n=self.vista + 1), "chip"), 0, Qt.AlignLeft)
         v.addSpacing(16)
         if alvo == "botoes":
             modos = QHBoxLayout()
             modos.setSpacing(6)
             grupo = QButtonGroup(self)
             self.bt_modo = {}
-            for modo, dica in (("toque", "Roda assim que o botão é apertado"),
-                               ("segurar", "Roda quando o botão fica apertado por mais de meio segundo")):
+            for modo, dica in (("toque", tr("Roda assim que o botão é apertado")),
+                               ("segurar", tr("Roda quando o botão fica apertado por mais de meio segundo"))):
                 b = QPushButton()
                 b.setProperty("k", "modo")
                 b.setCheckable(True)
@@ -1489,7 +1579,7 @@ class GavetaAcao(QFrame):
             v.addSpacing(12)
             self._rotular_modos()
         self.busca = QLineEdit()
-        self.busca.setPlaceholderText("Buscar ação…")
+        self.busca.setPlaceholderText(tr("Buscar ação…"))
         self.busca.addAction(W.icone("search", T["text3"], 18), QLineEdit.LeadingPosition)
         self.busca.textChanged.connect(self.montar)
         v.addWidget(self.busca)
@@ -1499,8 +1589,9 @@ class GavetaAcao(QFrame):
         abas.setSpacing(6)
         self.grupo_abas = QButtonGroup(self)
         for nome in D.ABAS[self.tipo_alvo]:
-            b = QPushButton(nome)
+            b = QPushButton(tr(nome))
             b.setProperty("k", "chip")
+            b.setProperty("aba", nome)
             b.setCheckable(True)
             b.setChecked(nome == self.aba)
             b.setCursor(Qt.PointingHandCursor)
@@ -1510,7 +1601,7 @@ class GavetaAcao(QFrame):
         abas.addStretch()
         v.addLayout(abas)
         v.addSpacing(12)
-        v.addWidget(rotulo("AÇÕES", "secao"))
+        v.addWidget(rotulo(tr("AÇÕES"), "secao"))
         v.addSpacing(8)
         conteudo = QWidget()
         self.grade = QGridLayout(conteudo)
@@ -1519,14 +1610,14 @@ class GavetaAcao(QFrame):
         self.grade.setAlignment(Qt.AlignTop | Qt.AlignLeft)
         v.addWidget(rolagem(conteudo), 1)
         v.addSpacing(12)
-        titulo = "Mostrar pop-up ao girar" if alvo == "pots" else "Mostrar pop-up ao usar"
-        desc = "Mostra o valor enquanto o pot se move" if alvo == "pots" else "Aparece no canto da tela a cada clique"
+        titulo = tr("Mostrar pop-up ao girar") if alvo == "pots" else tr("Mostrar pop-up ao usar")
+        desc = tr("Mostra o valor enquanto o pot se move") if alvo == "pots" else tr("Aparece no canto da tela a cada clique")
         card, self.tg_popup = cartao_popup(titulo, desc, popup)
         v.addWidget(card)
         v.addSpacing(12)
         rod = QHBoxLayout()
         rod.addStretch()
-        canc, salvar = botao("Cancelar"), botao("Salvar", primario=True)
+        canc, salvar = botao(tr("Cancelar")), botao(tr("Salvar"), primario=True)
         canc.setFixedWidth(110)
         salvar.setFixedWidth(110)
         canc.clicked.connect(self.fechar)
@@ -1545,10 +1636,10 @@ class GavetaAcao(QFrame):
         self.montar()
 
     def _rotular_modos(self):
-        for modo, rot, aid in (("toque", "Ao tocar", self.sel), ("segurar", "Ao segurar", self.longo)):
+        for modo, rot, aid in (("toque", tr("Ao tocar"), self.sel), ("segurar", tr("Ao segurar"), self.longo)):
             a = D.acao(self.j.dados, aid)
             b = self.bt_modo[modo]
-            nome = b.fontMetrics().elidedText(a["nome"] if a else "Nada", Qt.ElideRight, 150)
+            nome = b.fontMetrics().elidedText(tr(a["nome"]) if a else tr("Nada"), Qt.ElideRight, 150)
             b.setText(f"{rot.upper()}\n{nome}")
 
     def _marcada(self):
@@ -1562,7 +1653,7 @@ class GavetaAcao(QFrame):
             if self.modo == "segurar" and a["tipo"] == "alternar":
                 continue  # o alternar guarda estado por botão; no toque e no segurar ao mesmo tempo se confundiria
             if q:
-                if q in a["nome"].lower():
+                if q in tr(a["nome"]).lower():
                     yield a
             elif D.aba(a) == self.aba:
                 yield a
@@ -1575,14 +1666,25 @@ class GavetaAcao(QFrame):
     def montar(self):
         limpar(self.grade)
         for k, a in enumerate(self.visiveis()):
-            c = W.CardAcao(a["nome"], a["icone"])
+            c = W.CardAcao(tr(a["nome"]), a["icone"])
             c.setChecked(a["id"] == self._marcada())
             c.clicked.connect(lambda _=False, a=a: self.escolher(a))
             self.grade.addWidget(c, k // 3, k % 3)
         k = self.grade.count()
-        nova = W.CardAcao("Nova ação", "plus", nova=True)
+        nova = W.CardAcao(tr("Nova ação"), "plus", nova=True)
         nova.clicked.connect(lambda: self.j.nova_acao(self.tipo_alvo, None, self.criada))
         self.grade.addWidget(nova, k // 3, k % 3)
+        if self.alvo == "botoes" and self.aba == "Sons":  # vários arquivos de uma vez
+            varios = W.CardAcao(tr("Adicionar sons"), "music", nova=True)
+            varios.clicked.connect(self._adicionar_sons)
+            self.grade.addWidget(varios, (k + 1) // 3, (k + 1) % 3)
+
+    def _adicionar_sons(self):
+        ids = self.j.adicionar_sons(self)
+        if len(ids) == 1:
+            self.criada(ids[0])  # um só: já fica escolhido
+        else:
+            self.montar()
 
     def escolher(self, a):
         novo = None if a["id"] == self._marcada() else a["id"]  # clicar de novo no marcado deixa livre
@@ -1604,7 +1706,7 @@ class GavetaAcao(QFrame):
         self._definir(aid, a)
         self.aba = D.aba(a)
         for b in self.grupo_abas.buttons():
-            b.setChecked(b.text() == self.aba)
+            b.setChecked(b.property("aba") == self.aba)
         self.busca.clear()
         self.montar()
 
@@ -1637,12 +1739,12 @@ class NovaAcao(QFrame):
         super().__init__(objectName="modal")
         self.j, self.acao, self.ao_criar = j, acao, ao_criar
         self.alvo = alvo or (acao and acao["alvo"]) or "botao"
-        self.setFixedSize(520, 650)
+        self.setFixedSize(520, 664)
         v = QVBoxLayout(self)
         v.setContentsMargins(28, 24, 28, 24)
         v.setSpacing(0)
         topo = QHBoxLayout()
-        topo.addWidget(rotulo("Editar ação" if acao else "Nova ação", "titulo2"))
+        topo.addWidget(rotulo(tr("Editar ação") if acao else tr("Nova ação"), "titulo2"))
         topo.addStretch()
         fechar = com_icone(QPushButton(), "close", "text2", 18)
         fechar.setProperty("k", "fechar")
@@ -1651,17 +1753,17 @@ class NovaAcao(QFrame):
         v.addLayout(topo)
         v.addSpacing(14)
         if not alvo and not acao:
-            v.addWidget(rotulo("PARA", "secao"))
+            v.addWidget(rotulo(tr("PARA"), "secao"))
             v.addSpacing(6)
-            v.addLayout(self._chips([("botao", "Botão"), ("pot", "Pot")], self.alvo, self._mudar_alvo))
+            v.addLayout(self._chips([("botao", tr("Botão")), ("pot", "Pot")], self.alvo, self._mudar_alvo))
             v.addSpacing(12)
-        v.addWidget(rotulo("NOME", "secao"))
+        v.addWidget(rotulo(tr("NOME"), "secao"))
         v.addSpacing(6)
         self.nome = QLineEdit(acao["nome"] if acao else "")
-        self.nome.setPlaceholderText("Ex.: Mutar mic")
+        self.nome.setPlaceholderText(tr("Ex.: Mutar mic"))
         v.addWidget(self.nome)
         v.addSpacing(14)
-        v.addWidget(rotulo("ÍCONE", "secao"))
+        v.addWidget(rotulo(tr("ÍCONE"), "secao"))
         v.addSpacing(6)
         icones = QGridLayout()
         icones.setSpacing(6)
@@ -1676,26 +1778,26 @@ class NovaAcao(QFrame):
         icones.setColumnStretch(12, 1)
         v.addLayout(icones)
         v.addSpacing(14)
-        v.addWidget(rotulo("O QUE FAZ", "secao"))
+        v.addWidget(rotulo(tr("O QUE FAZ"), "secao"))
         v.addSpacing(6)
         self.area_tipo = QVBoxLayout()
         v.addLayout(self.area_tipo)
         v.addSpacing(10)
         self.campos = QStackedWidget()
-        self.campos.setFixedHeight(118)
+        self.campos.setFixedHeight(128)
         v.addWidget(self.campos)
         v.addSpacing(6)
         self.erro = rotulo("", "sub2")
         self.erro.setStyleSheet("color: #EF4444;")
         v.addWidget(self.erro)
         v.addStretch()
-        card, self.tg_popup = cartao_popup("Mostrar pop-up ao usar", "Valor inicial ao escolher esta ação",
+        card, self.tg_popup = cartao_popup(tr("Mostrar pop-up ao usar"), tr("Valor inicial ao escolher esta ação"),
                                            bool(acao and acao.get("popupPadrao")))
         v.addWidget(card)
         v.addSpacing(16)
         rod = QHBoxLayout()
         rod.addStretch()
-        canc, ok = botao("Cancelar"), botao("Salvar" if acao else "Criar ação", primario=True)
+        canc, ok = botao(tr("Cancelar")), botao(tr("Salvar") if acao else tr("Criar ação"), primario=True)
         canc.clicked.connect(self.fechar)
         ok.clicked.connect(self.criar)
         rod.addWidget(canc)
@@ -1731,7 +1833,7 @@ class NovaAcao(QFrame):
             w.deleteLater()
         tipos = TIPOS[self.alvo]
         self.tipo = tipo or tipos[0][0]
-        self.area_tipo.addLayout(self._chips(tipos, self.tipo, self._mudar_tipo))
+        self.area_tipo.addLayout(self._chips([(c, tr(n)) for c, n in tipos], self.tipo, self._mudar_tipo))
         self.widgets = {}
         for chave, _ in tipos:
             w = QWidget()
@@ -1744,8 +1846,8 @@ class NovaAcao(QFrame):
             elif chave == "programa":
                 h = QHBoxLayout()
                 campo = QLineEdit(v or "")
-                campo.setPlaceholderText("Caminho do programa ou comando")
-                procurar = botao("Procurar")
+                campo.setPlaceholderText(tr("Caminho do programa ou comando"))
+                procurar = botao(tr("Procurar"))
                 procurar.clicked.connect(lambda _=False, c=campo: self._procurar(c))
                 h.addWidget(campo, 1)
                 h.addWidget(procurar)
@@ -1753,61 +1855,98 @@ class NovaAcao(QFrame):
                 self.widgets[chave] = campo
             elif chave == "texto":
                 self.widgets[chave] = QPlainTextEdit(v or "")
-                self.widgets[chave].setPlaceholderText("Texto que será digitado")
+                self.widgets[chave].setPlaceholderText(tr("Texto que será digitado"))
                 lay.addWidget(self.widgets[chave])
             elif chave == "volume":
                 campo = QLineEdit(v or "")
-                campo.setPlaceholderText("Ex.: spotify   ou   discord, teamspeak")
+                campo.setPlaceholderText(tr("Ex.: spotify   ou   discord, teamspeak"))
                 lay.addWidget(campo)
-                lay.addWidget(rotulo("Vale todo programa cujo nome contenha o texto. Separe vários com vírgula.", "sub2"))
+                lay.addWidget(rotulo(tr("Vale todo programa cujo nome contenha o texto. Separe vários com vírgula."), "sub2"))
                 self.widgets[chave] = campo
             elif chave in ("site", "comando"):
                 campo = QLineEdit(v or "")
-                campo.setPlaceholderText("Ex.: youtube.com/@canal" if chave == "site" else "Ex.: notify-send \"Oi\"")
+                campo.setPlaceholderText(tr("Ex.: youtube.com/@canal") if chave == "site" else tr("Ex.: notify-send \"Oi\""))
                 lay.addWidget(campo)
-                lay.addWidget(rotulo("Abre no navegador padrão." if chave == "site" else
-                                     "Roda no shell do sistema; a 1ª linha da saída vai para o pop-up.", "sub2"))
+                lay.addWidget(rotulo(tr("Abre no navegador padrão.") if chave == "site" else
+                                     tr("Roda no shell do sistema; a 1ª linha da saída vai para o pop-up."), "sub2"))
                 self.widgets[chave] = campo
             elif chave == "macro":
                 self.widgets[chave] = QPlainTextEdit(v or "")
-                self.widgets[chave].setPlaceholderText("Um passo por linha:\ntecla ctrl+c\nespera 200\ntexto Olá\n"
-                                                       "abrir obs\nsite github.com")
+                self.widgets[chave].setPlaceholderText(tr("Um passo por linha:\ntecla ctrl+c\nespera 200\ntexto Olá\n"
+                                                          "abrir obs\nsite github.com"))
                 lay.addWidget(self.widgets[chave])
             elif chave == "alternar":
-                botoes = [(a["nome"], a["id"]) for a in self.j.dados["acoes"] if a["alvo"] == "botao"
+                botoes = [(tr(a["nome"]), a["id"]) for a in self.j.dados["acoes"] if a["alvo"] == "botao"
                           and a["tipo"] != "alternar" and not (self.acao and a["id"] == self.acao["id"])]
                 pares = [combo(botoes, v[k] if v else None) for k in range(2)]
-                for rot, c in zip(("1º aperto", "2º aperto"), pares):
+                for rot, c in zip((tr("1º aperto"), tr("2º aperto")), pares):
                     h = QHBoxLayout()
                     r = rotulo(rot, "sub2")
                     r.setFixedWidth(80)
                     h.addWidget(r)
                     h.addWidget(c, 1)
                     lay.addLayout(h)
-                lay.addWidget(rotulo("O botão no deck desenhado mostra 1 ou 2: qual vem no próximo aperto.", "sub2"))
+                lay.addWidget(rotulo(tr("O botão no deck desenhado mostra 1 ou 2: qual vem no próximo aperto."), "sub2"))
                 self.widgets[chave] = pares
             elif chave == "perfil":
                 nomes = D.perfis_do_modelo(self.j.dados, self.j.modelo)
-                self.widgets[chave] = combo([("Próximo perfil", "+1"), ("Perfil anterior", "-1")] +
+                self.widgets[chave] = combo([(tr("Próximo perfil"), "+1"), (tr("Perfil anterior"), "-1")] +
                                             [(n, n) for n in nomes], v)
                 lay.addWidget(self.widgets[chave])
             elif chave == "camada":
-                self.widgets[chave] = combo([(f"Camada {c + 1}", c) for c in range(4)], v)
+                self.widgets[chave] = combo([(tr("Camada {n}", n=c + 1), c) for c in range(4)], v)
                 lay.addWidget(self.widgets[chave])
-                lay.addWidget(rotulo("Pula direto para a camada, sem passar pelo MODE.", "sub2"))
+                lay.addWidget(rotulo(tr("Pula direto para a camada, sem passar pelo MODE."), "sub2"))
             elif chave == "obs":
-                req = combo([(nome, r) for r, (nome, _, _) in D.OBS_REQUISICOES.items()], v and v["req"])
+                req = combo([(tr(nome), r) for r, (nome, _, _) in D.OBS_REQUISICOES.items()], v and v["req"])
                 nome = QLineEdit((v or {}).get("nome", ""))
-                nome.setPlaceholderText("Nome da cena ou da fonte, igual ao do OBS")
+                nome.setPlaceholderText(tr("Nome da cena ou da fonte, igual ao do OBS"))
                 req.currentIndexChanged.connect(
                     lambda _=0, r=req, n=nome: n.setEnabled(D.OBS_REQUISICOES[r.currentData()][2]))
                 nome.setEnabled(D.OBS_REQUISICOES[req.currentData()][2])
                 lay.addWidget(req)
                 lay.addWidget(nome)
                 self.widgets[chave] = (req, nome)
+            elif chave == "som":
+                v = v or {}
+                h = QHBoxLayout()
+                arq = QLineEdit(v.get("arquivo", ""))
+                arq.setPlaceholderText(tr("Arquivo de áudio (mp3, wav, ogg, flac…)"))
+                procurar, ouvir = botao(tr("Procurar")), botao("", icone="play")
+                ouvir.setToolTip(tr("Ouvir"))
+                procurar.clicked.connect(lambda _=False, c=arq: self._procurar_som(c))
+                h.addWidget(arq, 1)
+                h.addWidget(procurar)
+                h.addWidget(ouvir)
+                lay.addLayout(h)
+                h2 = QHBoxLayout()
+                vol = QSlider(Qt.Horizontal)
+                vol.setRange(0, 100)
+                vol.setValue(v.get("volume", 100))
+                rot_vol = rotulo("", "sub2")
+                rot_vol.setFixedWidth(40)
+                vol.valueChanged.connect(lambda x, rv=rot_vol: rv.setText(f"{x}%"))
+                rot_vol.setText(f"{vol.value()}%")
+                modo = combo([(tr(t), k) for k, t in som.MODOS], v.get("modo", "reiniciar"))
+                h2.addWidget(rotulo(tr("Volume"), "sub2"))
+                h2.addWidget(vol, 1)
+                h2.addWidget(rot_vol)
+                h2.addWidget(modo, 1)
+                lay.addLayout(h2)
+                h3 = QHBoxLayout()
+                lista = som.saidas()
+                saida = combo([(tr("Saída padrão"), "")] + lista, v.get("saida", ""))
+                saida2 = combo([(tr("Também tocar em: nada"), "")] + [(tr("Também em: {nome}", nome=n), i) for n, i in lista],
+                               v.get("saida2", ""))
+                saida2.setToolTip(tr("Uma segunda saída, por exemplo um cabo virtual para quem está na chamada ouvir"))
+                h3.addWidget(saida, 1)
+                h3.addWidget(saida2, 1)
+                lay.addLayout(h3)
+                self.widgets[chave] = (arq, vol, modo, saida, saida2)
+                ouvir.clicked.connect(lambda: self._ouvir())
             elif chave == "editor":
                 dir_, esq = CapturaTeclas(v[0] if v else ""), CapturaTeclas(v[1] if v else "")
-                for rot, c in (("Girar para a direita", dir_), ("Girar para a esquerda", esq)):
+                for rot, c in ((tr("Girar para a direita"), dir_), (tr("Girar para a esquerda"), esq)):
                     h = QHBoxLayout()
                     r = rotulo(rot, "sub2")
                     r.setFixedWidth(140)
@@ -1823,9 +1962,26 @@ class NovaAcao(QFrame):
         self.tipo = tipo
         self.campos.setCurrentIndex([c for c, _ in TIPOS[self.alvo]].index(tipo))
 
+    def _procurar_som(self, campo):
+        caminho = QFileDialog.getOpenFileName(self, tr("Escolha o som"), "", tr(som.FILTRO) + ";;" + tr("Todos (*)"))[0]
+        if caminho:
+            campo.setText(caminho)
+            if not self.nome.text().strip():  # sugere o nome do arquivo
+                self.nome.setText(os.path.splitext(os.path.basename(caminho))[0][:40])
+
+    def _ouvir(self):
+        try:
+            valor = self.valor()
+        except ValueError as e:
+            self.erro.setText(str(e))
+            return
+        if valor:
+            self.j.sons.parar("previa")
+            self.j.sons.tocar("previa", dict(valor, modo="reiniciar"))
+
     def _procurar(self, campo):
-        filtro = "Programas (*.exe *.lnk *.bat);;Todos (*)" if dk.WINDOWS else "Todos (*)"
-        caminho = QFileDialog.getOpenFileName(self, "Escolha o programa", "", filtro)[0]
+        filtro = tr("Programas (*.exe *.lnk *.bat);;Todos (*)") if dk.WINDOWS else tr("Todos (*)")
+        caminho = QFileDialog.getOpenFileName(self, tr("Escolha o programa"), "", filtro)[0]
         if caminho:
             campo.setText(caminho)
 
@@ -1837,13 +1993,21 @@ class NovaAcao(QFrame):
         if self.tipo == "alternar":
             par = [c.currentData() for c in w]
             if par[0] == par[1]:
-                raise ValueError("Escolha duas ações diferentes.")
+                raise ValueError(tr("Escolha duas ações diferentes."))
             return par if all(par) else None
         if self.tipo == "obs":
             req, nome = w[0].currentData(), w[1].text().strip()
             if D.OBS_REQUISICOES[req][2] and not nome:
-                raise ValueError("Escreva o nome da cena ou da fonte, igual ao do OBS.")
+                raise ValueError(tr("Escreva o nome da cena ou da fonte, igual ao do OBS."))
             return {"req": req, **({"nome": nome} if D.OBS_REQUISICOES[req][2] else {})}
+        if self.tipo == "som":
+            arq = w[0].text().strip()
+            if not arq:
+                return None
+            if not (os.path.isfile(arq) and som.eh_audio(arq)):
+                raise ValueError(tr("Escolha um arquivo de áudio que exista (mp3, wav, ogg, flac, m4a ou opus)."))
+            return {"arquivo": arq, "volume": w[1].value(), "modo": w[2].currentData(), "saida": w[3].currentData(),
+                    "saida2": w[4].currentData()}
         if self.tipo == "macro":
             texto = w.toPlainText()
             D.ler_macro(texto)  # valida já, para o erro aparecer aqui e não no deck
@@ -1864,18 +2028,18 @@ class NovaAcao(QFrame):
             self.erro.setText(str(e))
             return
         if not nome:
-            self.erro.setText("Dê um nome para a ação.")
+            self.erro.setText(tr("Dê um nome para a ação."))
             self.nome.setFocus()
             return
         if valor is None or valor == "":
-            self.erro.setText("Preencha o que a ação faz.")
+            self.erro.setText(tr("Preencha o que a ação faz."))
             return
         d = self.j.dados
         a = {"id": self.acao["id"] if self.acao else D.id_livre(d, nome), "nome": nome,
              "icone": self.grupo_ic.checkedButton().nome, "tipo": self.tipo, "valor": valor, "alvo": self.alvo,
              "popupPadrao": self.tg_popup.isChecked()}
         a["aba"] = ({"volume": "Volume"}.get(self.tipo, "Edição") if self.alvo == "pot"
-                    else "Apps" if self.tipo == "obs" else "Geral")
+                    else {"obs": "Apps", "som": "Sons"}.get(self.tipo, "Geral"))
         if self.acao:
             d["acoes"] = [a if x["id"] == a["id"] else x for x in d["acoes"]]
         else:
@@ -1889,7 +2053,11 @@ class NovaAcao(QFrame):
         self.parent().fechar()
 
 
+trava = None  # trava de instância única; reiniciar() a solta
+
+
 def main():
+    global trava
     app = QApplication(sys.argv)
     app.setStyle("Fusion")  # mesmo visual no Windows e no Linux, sem herdar o tema do sistema
     app.setApplicationName("EJ//DECK")
@@ -1900,12 +2068,15 @@ def main():
         f.setFamily("Segoe UI")
     f.setPixelSize(13)
     app.setFont(f)
+    automatico = "pt" if QLocale.system().name().startswith("pt") else "en"
+    i18n.definir(automatico)  # para o aviso de "já está aberto", antes de ler a configuração
     os.makedirs(dk.PROFILE_DIR, exist_ok=True)
     trava = QLockFile(os.path.join(dk.PROFILE_DIR, "ejdeck.lock"))
     if not trava.tryLock(100):
-        QMessageBox.information(None, "EJ//DECK", "O EJ//DECK já está aberto. Procure o ícone na bandeja.")
+        QMessageBox.information(None, "EJ//DECK", tr("O EJ//DECK já está aberto. Procure o ícone na bandeja."))
         return 0
     dados, aviso = D.carregar()
+    i18n.definir(dados["config"]["idioma"] or automatico)
     W.aplicar_tema(dados["config"])
     j = Janela(dados)
     D.salvar(dados)

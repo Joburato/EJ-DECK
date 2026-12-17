@@ -10,6 +10,7 @@ import os
 from PySide6.QtCore import ClassInfo, QObject, QTimer, Signal, Slot
 
 import sistema
+from i18n import tr
 from deck import PROFILE_DIR, WINDOWS
 
 SERVICO, INTERFACE, SCRIPT = "io.github.ejdeck", "io.github.ejdeck", "ejdeck-foco"
@@ -96,7 +97,7 @@ class Foco(QObject):
             self._receptor.recebeu.connect(self._avisar)
             if not (bus.registerService(self.servico)
                     and bus.registerObject("/", self._receptor, QDBusConnection.ExportAllSlots)):
-                sistema._falhou("Perfil por programa: não deu para registrar o serviço no D-Bus.")
+                sistema._falhou(tr("Perfil por programa: não deu para registrar o serviço no D-Bus."))
                 return
             self._registrado = True
         os.makedirs(PROFILE_DIR, exist_ok=True)
@@ -107,7 +108,7 @@ class Foco(QObject):
         kwin.call("unloadScript", self.script)  # sobra de uma execução que caiu
         r = kwin.call("loadScript", caminho, self.script)
         if r.errorMessage() or not r.arguments():
-            sistema._falhou("Perfil por programa só funciona no KDE Plasma (KWin) no Linux.")
+            sistema._falhou(tr("Perfil por programa só funciona no KDE Plasma (KWin) no Linux."))
             return
         script = QDBusInterface("org.kde.KWin", f"/Scripting/Script{r.arguments()[0]}", "org.kde.kwin.Script", bus)
         script.call("run")

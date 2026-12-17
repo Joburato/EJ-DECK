@@ -247,6 +247,16 @@ class Botoes(Base):
         self.assertEqual((cam[0]["acao"], cam[1]["acao"]), ("copiar", "colar"))
         self.assertEqual(self.j.historico, [])
 
+    def test_som_e_parar_sons(self):
+        self.j.sons = mock.Mock()
+        aid = dados.acao_som(self.j.dados, "/sons/buzina.mp3")
+        self.j.ligar(0, "botoes", 0, aid)
+        self.j.ligar(0, "botoes", 1, "parar-sons")
+        self.apertar(0)
+        self.j.sons.tocar.assert_called_once_with(aid, dados.acao(self.j.dados, aid)["valor"])
+        self.apertar(1)
+        self.j.sons.parar_tudo.assert_called_once_with()
+
     def test_obs(self):
         self.j.ligar(0, "botoes", 0, "obs-togglerecord")
         self.apertar(0)

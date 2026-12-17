@@ -15,6 +15,7 @@ import threading
 import time
 
 from deck import WINDOWS
+from i18n import tr
 
 ERROS = []  # última falha de cada recurso, mostrada nas Configurações
 
@@ -49,7 +50,7 @@ class Lento:
             try:
                 self.f(self.valor)
             except Exception as e:  # subprocess, ctypes e D-Bus levantam tipos variados
-                _falhou(f"{self.rotulo}: {e}")
+                _falhou(f"{tr(self.rotulo)}: {e}")
 
 
 _lentos = {}
@@ -76,7 +77,7 @@ if WINDOWS:
         try:
             keyboard.press_and_release(combo)
         except (ValueError, OSError) as e:
-            _falhou(f"Atalho '{combo}': {e}")
+            _falhou(tr("Atalho '{combo}': {erro}", combo=combo, erro=e))
 else:
     _ui = None
     NOMES_EVDEV = {
@@ -109,7 +110,7 @@ else:
                 time.sleep(0.3)  # o compositor precisa ver o teclado novo antes da 1ª tecla
             codigos = [_codigo(p) for p in separar_combo(combo)]
             if not codigos or None in codigos:
-                _falhou(f"Tecla desconhecida em '{combo}'")
+                _falhou(tr("Tecla desconhecida em '{combo}'", combo=combo))
                 return
             for c in codigos:
                 _ui.write(ecodes.EV_KEY, c, 1)
@@ -118,9 +119,9 @@ else:
                 _ui.write(ecodes.EV_KEY, c, 0)
             _ui.syn()
         except ImportError:
-            _falhou("Falta o pacote evdev (pip install evdev).")
+            _falhou(tr("Falta o pacote evdev (pip install evdev)."))
         except OSError as e:
-            _falhou(f"Sem acesso ao /dev/uinput ({e.strerror}). Instale a regra udev do EJ//DECK.")
+            _falhou(tr("Sem acesso ao /dev/uinput ({erro}). Instale a regra udev do EJ//DECK.", erro=e.strerror))
 
 
 # ---------------- volume ----------------
@@ -154,7 +155,7 @@ if WINDOWS:
                                       any(n in s.Process.name().lower() for n in nomes)):
                         s._ctl.QueryInterface(ISimpleAudioVolume).SetMasterVolume(v, None)
         except Exception as e:  # COM levanta tipos variados
-            _falhou(f"Volume ({alvo}): {e}")
+            _falhou(f"{tr('Volume ({alvo})', alvo=alvo)}: {e}")
 
     def balanco(v):
         """0 = só esquerda, 0,5 = centro, 1 = só direita, sem mudar o volume geral."""
@@ -167,12 +168,12 @@ if WINDOWS:
             ep.SetChannelVolumeLevelScalar(0, base * min(1, 2 * (1 - v)), None)
             ep.SetChannelVolumeLevelScalar(1, base * min(1, 2 * v), None)
         except Exception as e:
-            _falhou(f"Balanço: {e}")
+            _falhou(f"{tr('Balanço')}: {e}")
 
     def trocar_dispositivo(saida):
         # shortcut: o Windows não tem API pública para mudar o dispositivo padrão (só a IPolicyConfig, não
         # documentada). Implementar com ela se alguém pedir.
-        _falhou("Trocar saída/microfone ainda não funciona no Windows.")
+        _falhou(tr("Trocar saída/microfone ainda não funciona no Windows."))
 
     def programas_com_audio():
         """Programas com sessão de áudio no Windows (inclui os que estão abertos mas em silêncio)."""
@@ -181,7 +182,7 @@ if WINDOWS:
             return sorted({s.Process.name().lower().removesuffix(".exe") for s in AudioUtilities.GetAllSessions()
                            if s.Process})
         except Exception as e:
-            _falhou(f"Listar programas: {e}")
+            _falhou(f"{tr('Listar programas')}: {e}")
             return []
 
     def mic_mudo():
@@ -199,7 +200,7 @@ if WINDOWS:
             ep.SetMute(mudo, None)
             return mudo
         except Exception as e:
-            _falhou(f"Mutar mic: {e}")
+            _falhou(f"{tr('Mutar mic')}: {e}")
 else:
     _pa = None
 
@@ -215,10 +216,10 @@ else:
         try:
             return f(_pulse())
         except ImportError:
-            _falhou("Falta o pacote pulsectl (pip install pulsectl).")
+            _falhou(tr("Falta o pacote pulsectl (pip install pulsectl)."))
         except Exception as e:  # conexão caiu (PipeWire reiniciou): reconecta na próxima
             _pa = None
-            _falhou(f"{rotulo}: {e}")
+            _falhou(f"{tr(rotulo)}: {e}")
 
     def definir_volume(alvo, v):
         def f(pa):
@@ -239,7 +240,7 @@ else:
                 nome = f"{p.get('application.process.binary', '')} {p.get('application.name', '')}".lower()
                 if alvo != "foco" and any(n in nome for n in nomes):
                     pa.volume_set_all_chans(si, v)
-        _com_pulse(f, f"Volume ({alvo})")
+        _com_pulse(f, tr("Volume ({alvo})", alvo=alvo))
 
     def balanco(v):
         """0 = só esquerda, 0,5 = centro, 1 = só direita, sem mudar o volume geral."""
@@ -249,7 +250,7 @@ else:
             lado = {"left": base * min(1, 2 * (1 - v)), "right": base * min(1, 2 * v)}
             sink.volume.values = [next((x for k, x in lado.items() if k in canal), base) for canal in sink.channel_list]
             pa.volume_set(sink, sink.volume)
-        _com_pulse(f, "Balanço")
+        _com_pulse(f, tr("Balanço"))
 
     def trocar_dispositivo(saida):
         """Passa para a próxima saída (saida=True) ou microfone e leva junto o que está tocando/gravando.
@@ -273,7 +274,7 @@ else:
                 except Exception:  # stream que não pode mudar (ex.: fixo pelo programa): segue para o próximo
                     pass
             return novo.description
-        return _com_pulse(f, "Trocar saída" if saida else "Trocar microfone")
+        return _com_pulse(f, tr("Trocar saída") if saida else tr("Trocar microfone"))
 
     # serviços do sistema que se ligam ao PipeWire mas não são programas do usuário
     SISTEMA_AUDIO = ("pipewire", "wireplumber", "plasmashell", "kwin", "kded", "pulseaudio", "pavucontrol", "pactl",
@@ -288,18 +289,18 @@ else:
                 if b and not b.startswith(SISTEMA_AUDIO):
                     nomes.add(b)
             return sorted(nomes)
-        return _com_pulse(f, "Listar programas") or []
+        return _com_pulse(f, tr("Listar programas")) or []
 
     def mic_mudo():
         return _com_pulse(lambda pa: bool(pa.get_source_by_name(pa.server_info().default_source_name).mute),
-                          "Ler microfone")
+                          tr("Ler microfone"))
 
     def alternar_mudo_mic():
         def f(pa):
             src = pa.get_source_by_name(pa.server_info().default_source_name)
             pa.mute(src, not src.mute)
             return not src.mute
-        return _com_pulse(f, "Mutar mic")
+        return _com_pulse(f, tr("Mutar mic"))
 
 
 # ---------------- tela e mouse ----------------
@@ -334,7 +335,7 @@ if WINDOWS:
                 dx.DestroyPhysicalMonitors(n, fisicos)
         # shortcut: tela de notebook usa WMI (WmiMonitorBrightnessMethods), não DDC; adicionar se alguém pedir
         if not ok:
-            raise RuntimeError("nenhum monitor aceitou (ligue o DDC/CI no menu do monitor)")
+            raise RuntimeError(tr("nenhum monitor aceitou (ligue o DDC/CI no menu do monitor)"))
 
     def _mouse(v):
         import ctypes
@@ -356,9 +357,9 @@ else:
                 _ui_mouse.write(e.EV_REL, e.REL_HWHEEL, passos)
             _ui_mouse.syn()
         except ImportError:
-            _falhou("Falta o pacote evdev (pip install evdev).")
+            _falhou(tr("Falta o pacote evdev (pip install evdev)."))
         except OSError as e:
-            _falhou(f"Sem acesso ao /dev/uinput ({e.strerror}). Instale a regra udev do EJ//DECK.")
+            _falhou(tr("Sem acesso ao /dev/uinput ({erro}). Instale a regra udev do EJ//DECK.", erro=e.strerror))
 
     _monitores = None
 
@@ -373,13 +374,13 @@ else:
                 r = subprocess.run(["ddcutil", "--display", d, "--noverify", "setvcp", "10", pct],
                                    capture_output=True, text=True, timeout=10)
                 if r.returncode:
-                    raise RuntimeError(f"monitor {d}: {r.stderr.strip() or r.stdout.strip()}")
+                    raise RuntimeError(tr("monitor {d}: {erro}", d=d, erro=r.stderr.strip() or r.stdout.strip()))
             if _monitores:
                 return
         if shutil.which("brightnessctl"):  # tela de notebook
             subprocess.run(["brightnessctl", "set", f"{pct}%"], capture_output=True, timeout=5, check=True)
             return
-        raise RuntimeError("instale o ddcutil (monitor externo) ou o brightnessctl (notebook)")
+        raise RuntimeError(tr("instale o ddcutil (monitor externo) ou o brightnessctl (notebook)"))
 
     def _mouse(v):
         """Aceleração do ponteiro no KDE (-1 a 1) em todos os mouses e touchpads, pelo D-Bus do KWin."""
@@ -388,7 +389,7 @@ else:
                                    "org.kde.KWin.InputDeviceManager", "ListPointers"],
                            capture_output=True, text=True, timeout=5)
         if r.returncode:
-            raise RuntimeError("só funciona no KDE Plasma")
+            raise RuntimeError(tr("só funciona no KDE Plasma"))
         for dev in shlex.split(r.stdout)[2:]:  # saída: as 3 "event3" "event5" ...
             subprocess.run(base + ["set-property", "org.kde.KWin", f"/org/kde/KWin/InputDevice/{dev}",
                                    "org.kde.KWin.InputDevice", "pointerAcceleration", "d", f"{v * 2 - 1:.2f}"],
@@ -396,11 +397,11 @@ else:
 
 
 def brilho(v):
-    _pedir("Brilho", _brilho, v)
+    _pedir(tr("Brilho"), _brilho, v)
 
 
 def velocidade_mouse(v):
-    _pedir("Velocidade do mouse", _mouse, v)
+    _pedir(tr("Velocidade do mouse"), _mouse, v)
 
 
 # ---------------- programas, comandos e início automático ----------------
@@ -413,7 +414,7 @@ def rodar_comando(cmd):
     except (OSError, subprocess.TimeoutExpired) as e:
         return False, str(e)
     saida = (r.stdout.strip() or r.stderr.strip()).splitlines()
-    return r.returncode == 0, saida[0] if saida else ("ok" if r.returncode == 0 else f"saiu com código {r.returncode}")
+    return r.returncode == 0, saida[0] if saida else ("ok" if r.returncode == 0 else tr("saiu com código {codigo}", codigo=r.returncode))
 
 
 def abrir(caminho):
@@ -429,7 +430,7 @@ def abrir(caminho):
         else:
             subprocess.Popen(["xdg-open", caminho], start_new_session=True)
     except OSError as e:
-        _falhou(f"Abrir '{caminho}': {e}")
+        _falhou(tr("Abrir '{caminho}': {erro}", caminho=caminho, erro=e))
 
 
 def comando_do_app():
