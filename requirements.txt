@@ -1,0 +1,9 @@
+pyserial>=3.5
+PySide6>=6.6
+# Windows
+pycaw; sys_platform == "win32"
+comtypes; sys_platform == "win32"
+keyboard; sys_platform == "win32"
+# Linux
+pulsectl; sys_platform == "linux"
+evdev; sys_platform == "linux"
