@@ -27,7 +27,9 @@ import sistema
 import widgets as W
 from foco import Foco
 from i18n import tr
+import atualizar
 from obs import OBS, dados_da_acao
+from versao import VERSAO
 from som import Sons
 import som
 from widgets import T, com_icone, rotulo
@@ -230,6 +232,8 @@ class Ponte(QObject):
     evento = Signal(str, object)
     firmware = Signal(bool, str)
     comando = Signal(object, bool, str, bool, str)  # ação, ok, saída, pop-up?, origem
+    atualizacao = Signal(object, str)  # Release mais nova (ou None sem rede), motivo: "abrir" | "periodica" | "manual"
+    baixado = Signal(bool, str, str)  # ok, arquivo ou erro, tipo de instalação
 
 
 LONGO_MS = 500  # segurar o botão por mais que isso dispara a ação "ao segurar"
@@ -297,6 +301,13 @@ class Janela(QMainWindow):
         self.atualizar_tudo()
         self.deck = dk.Deck(lambda ev, d: self.ponte.evento.emit(ev, foto(d)))
         self.atualizar_foco()
+        self.ponte.atualizacao.connect(self._ao_buscar_atualizacao)
+        self.ponte.baixado.connect(self._ao_baixar_atualizacao)
+        self.recusadas = set()  # versões que a pessoa mandou deixar para depois, nesta sessão
+        self.baixando = False
+        self.atualizacao_pronta = None  # (tipo, arquivo) baixado e conferido, instalado quando o app sair
+        QTimer.singleShot(4000, lambda: self.buscar_atualizacao("abrir"))
+        QTimer(self, interval=6 * 3600 * 1000, timeout=lambda: self.buscar_atualizacao("periodica")).start()
 
     # ---------- lateral ----------
     def _lateral(self):
@@ -888,10 +899,107 @@ class Janela(QMainWindow):
         self.foco.desligar()  # tira o script do KWin
         self.deck.parar()
         self.tray.hide()
+        pronta, self.atualizacao_pronta = getattr(self, "atualizacao_pronta", None), None
+        if pronta:  # o instalador (ou o AppImage novo) já abre o app de novo
+            trava.unlock()
+            try:
+                atualizar.instalar(*pronta)
+            except OSError as e:
+                sistema._falhou(tr("A atualização não foi instalada: {erro}", erro=str(e)))
         QApplication.quit()
+
+    # ---------- atualização automática ----------
+    def buscar_atualizacao(self, motivo):
+        if motivo != "manual" and (VERSAO == "dev" or not self.cfg["buscarAtualizacoes"]):
+            return  # do código-fonte nunca se atualiza sozinho
+
+        def buscar():
+            try:
+                release = atualizar.buscar()
+            except (OSError, ValueError):  # sem internet, GitHub fora, resposta estranha
+                release = None
+            self.ponte.atualizacao.emit(release, motivo)
+        threading.Thread(target=buscar, daemon=True).start()
+
+    def _ao_buscar_atualizacao(self, r, motivo):
+        manual = motivo == "manual"
+        if r is None:
+            if manual:
+                QMessageBox.warning(self, tr("Atualização"), tr("Não deu para verificar. Confira a internet."))
+            return
+        if VERSAO == "dev":  # só chega aqui pelo botão: do código-fonte não se instala nada
+            QMessageBox.information(self, tr("Atualização"), tr(
+                "Rodando do código-fonte. A versão mais nova publicada é a {v}: {pagina}",
+                v=r["versao"].lstrip("v"), pagina=r["pagina"]))
+            return
+        if not atualizar.mais_nova(VERSAO, r["versao"]):
+            if manual:
+                QMessageBox.information(self, tr("Atualização"), tr("Você já tem a versão mais nova ({v}).", v=VERSAO))
+            return
+        if r["versao"] in self.recusadas and not manual:
+            return
+        tipo = atualizar.instalacao()
+        arquivo = atualizar.arquivo_para(r, tipo)
+        if arquivo and motivo == "abrir" and self.cfg["atualizarSozinho"]:
+            self._baixar_atualizacao(r, tipo, arquivo)  # sozinho só ao abrir: nunca reinicia no meio do uso
+            return
+        m = QMessageBox(QMessageBox.Information, tr("Atualização"),
+                        tr("A versão {nova} do EJ//DECK está disponível (você tem a {atual}).",
+                           nova=r["versao"].lstrip("v"), atual=VERSAO), parent=self)
+        sim = m.addButton(tr("Atualizar agora") if arquivo else tr("Abrir a página"), QMessageBox.AcceptRole)
+        m.addButton(tr("Depois"), QMessageBox.RejectRole)
+        if not arquivo:
+            m.setInformativeText(tr("Esta instalação não se atualiza sozinha: baixe a versão nova na página."))
+        m.exec()
+        if m.clickedButton() is not sim:
+            self.recusadas.add(r["versao"])
+        elif arquivo:
+            self._baixar_atualizacao(r, tipo, arquivo)
+        else:
+            QDesktopServices.openUrl(QUrl(r["pagina"]))
+
+    def _baixar_atualizacao(self, r, tipo, arquivo):
+        if self.baixando or self.atualizacao_pronta:
+            QMessageBox.information(self, tr("Atualização"), tr("A atualização já está sendo baixada ou está pronta."))
+            return
+        self.baixando = True
+        nome, info = arquivo
+        self.notificar({"nome": tr("Baixando a versão {v}…", v=r["versao"].lstrip("v")), "icone": "import"},
+                       tr("O EJ//DECK reinicia sozinho quando terminar"))
+
+        def baixar():
+            try:
+                destino = atualizar.baixar(info["url"], info["sha256"], atualizar.destino_do_download(tipo, nome))
+                self.ponte.baixado.emit(True, destino, tipo)
+            except (OSError, ValueError) as e:
+                self.ponte.baixado.emit(False, str(e), tipo)
+        threading.Thread(target=baixar, daemon=True).start()
+
+    def _ao_baixar_atualizacao(self, ok, info, tipo):
+        self.baixando = False
+        if not ok:
+            QMessageBox.warning(self, tr("Atualização"), tr("A atualização não foi instalada: {erro}", erro=info))
+            return
+        self.atualizacao_pronta = (tipo, info)
+        if not self.isVisible():  # só na bandeja: ninguém está mexendo, pode reiniciar já
+            self.sair()
+            return
+        m = QMessageBox(QMessageBox.Information, tr("Atualização"),
+                        tr("A versão nova foi baixada. Reiniciar o EJ//DECK para instalar?"), parent=self)
+        agora = m.addButton(tr("Reiniciar agora"), QMessageBox.AcceptRole)
+        m.addButton(tr("Ao sair"), QMessageBox.RejectRole)
+        m.exec()
+        if m.clickedButton() is agora:
+            self.sair()
+        else:
+            self.notificar({"nome": tr("Atualização pronta"), "icone": "import"},
+                           tr("É instalada quando você sair do EJ//DECK"))
 
     def reiniciar(self):
         """Fecha e abre de novo (para trocar o idioma): a trava de instância única é solta antes."""
+        if getattr(self, "atualizacao_pronta", None):
+            self.sair()  # a atualização pronta já reabre o app; abrir de novo daria duas instâncias
+            return
         self.sair()  # quit() só sai depois que a função volta ao laço de eventos
         trava.unlock()
         cmd = sistema.comando_do_app()  # também cobre o AppImage, que some quando este processo sai
@@ -1406,7 +1514,11 @@ class PaginaConfig(Pagina):
                 ("shiftFino", "dial", tr("SHIFT faz ajuste fino"), tr("Segurando SHIFT, o pot anda devagar em vez de travar")),
                 ("retomarPot", "volume", tr("Retomar o pot sem pulo"),
                  tr("Ao trocar de camada, o pot só volta a agir quando passa pelo valor que tinha")),
-                ("ledMicMudo", "micoff", tr("LED SHIFT pisca com o microfone mudo"), tr("Só no firmware v2"))):
+                ("ledMicMudo", "micoff", tr("LED SHIFT pisca com o microfone mudo"), tr("Só no firmware v2")),
+                ("buscarAtualizacoes", "replay", tr("Buscar atualizações"),
+                 tr("Ao abrir e a cada 6 horas, procura uma versão nova no GitHub")),
+                ("atualizarSozinho", "import", tr("Atualizar sozinho"),
+                 tr("Ao abrir, instala a versão nova sem perguntar (instalador do Windows e AppImage)"))):
             h = QHBoxLayout()
             h.addWidget(caixa_icone(ic, False, 40, 20))
             h.addSpacing(10)
@@ -1445,7 +1557,8 @@ class PaginaConfig(Pagina):
         # --- dispositivo ---
         v = self.cartao(tr("Dispositivo"))
         i = j.info
-        linhas = [(tr("Modelo"), f"{dk.MODELOS.get(i['modelo'], i['modelo'])} ({i['modelo']})" if i else "—"),
+        linhas = [(tr("App"), VERSAO if VERSAO == "dev" else f"v{VERSAO}"),
+                  (tr("Modelo"), f"{dk.MODELOS.get(i['modelo'], i['modelo'])} ({i['modelo']})" if i else "—"),
                   ("Firmware", f"v{i['versao']}" if i else "—"), (tr("Porta"), i["porta"] if i else "—")]
         for rot, val in linhas:
             h = QHBoxLayout()
@@ -1460,8 +1573,11 @@ class PaginaConfig(Pagina):
         fw = botao(tr("Gravando…") if j.gravando else tr("Gravar firmware"))
         fw.setEnabled(not j.gravando)
         fw.clicked.connect(j.gravar_firmware)
+        att = botao(tr("Buscar atualização"))
+        att.clicked.connect(lambda: j.buscar_atualizacao("manual"))
         h.addWidget(cal)
         h.addWidget(fw)
+        h.addWidget(att)
         if not dk.WINDOWS:
             perm = botao(tr("Instalar permissões (Linux)"))
             perm.setToolTip(tr("Instala a regra udev que libera a porta do deck e o teclado virtual sem sudo"))
