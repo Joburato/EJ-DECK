@@ -1,4 +1,5 @@
 import json
+from pathlib import Path
 import os
 import shutil
 import sys
@@ -50,7 +51,7 @@ class Dados(unittest.TestCase):
         dados.carregar(self.arq)
         baks = [n for n in os.listdir(self.pasta) if n.endswith(".bak")]
         self.assertGreaterEqual(len(baks), 1)
-        self.assertIn("{quebrado", "".join(open(os.path.join(self.pasta, n)).read() for n in baks))
+        self.assertIn("{quebrado", "".join(Path(self.pasta, n).read_text() for n in baks))
 
     def test_remover_acao_limpa_vinculos(self):
         d = dados.padrao()
@@ -93,6 +94,16 @@ class Dados(unittest.TestCase):
         self.assertEqual(dados.acao_volume(d, "Spotify"), "vol-spotify")
         valores = {a["valor"] for a in d["acoes"] if a["tipo"] == "atalho"}
         self.assertTrue({"f15", "f23", "shift+f15", "shift+f23"} <= valores)
+
+    def test_acao_do_usuario_nao_e_trocada_por_pronta(self):
+        d = dados.padrao()
+        aid = dados.id_livre(d, "Brilho")                  # "brilho" é o id de uma ação pronta
+        self.assertEqual(aid, "u-brilho")
+        d["acoes"].append({"id": aid, "nome": "Brilho", "icone": "sun", "tipo": "comando", "valor": "x", "alvo": "botao"})
+        dados.salvar(d, self.arq)
+        d2, _ = dados.carregar(self.arq)
+        self.assertEqual(dados.acao(d2, "u-brilho")["tipo"], "comando")
+        self.assertEqual(dados.acao(d2, "brilho")["tipo"], "brilho")
 
     def test_macro(self):
         self.assertEqual(dados.ler_macro("Tecla ctrl+c\n\n espera 200\ntexto  Olá mundo "),

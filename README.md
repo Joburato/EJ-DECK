@@ -77,7 +77,7 @@ python -m unittest discover tests
 ### Como funciona
 
 - **Camadas:** cada perfil tem 4. O MODE avança uma camada e SHIFT + MODE volta uma. Os LEDs 1 e 2 mostram a camada em binário (camada 1 = os dois apagados, 2 = LED 1, 3 = LED 2, 4 = os dois). O LED SHIFT acende enquanto o SHIFT está segurado. No firmware v1 a camada aparece só na tela, porque os LEDs dele são do firmware.
-- **SHIFT segurado:** trava os pots. Dá para reposicionar um pot sem mudar volume nem disparar atalho.
+- **SHIFT segurado:** trava os pots, para reposicionar um sem mudar nada. Com **Configurações > SHIFT faz ajuste fino** ligado, em vez de travar o pot anda 1/5 do giro (volume, brilho…) ou um passo por vez (atalhos, rolagem).
 - **Ações:** cada pot e botão de cada camada aponta para uma ação (nome, ícone e tipo).
   - Botões, em três abas (Geral, Apps, Teclas):
     - atalho de teclado, abrir programa, digitar texto (pela área de transferência, para os acentos saírem certos) e abrir site;
@@ -89,7 +89,13 @@ python -m unittest discover tests
     - OBS pelo obs-websocket 5 (gravar, live, pausar, replay, trocar cena, mutar fonte), sem depender da janela em foco. Endereço, porta e senha em **Configurações > OBS**;
     - Discord: mutar e ensurdecer (Ctrl+Shift+M / D; marque-os como atalhos globais no Discord).
   - **Ao segurar:** cada botão pode ter uma segunda ação, que roda se ele ficar apertado por mais de meio segundo. Sem ela, o botão age na hora em que é apertado.
-  - Pots: volume (geral, microfone, um programa ou, no Windows, o app em foco) e atalhos de editor, um para cada sentido de giro.
+  - Pots, em três abas (Volume, Edição, Sistema):
+    - volume da saída em uso (acompanha fone ou caixa), do microfone, de um programa, de vários de uma vez (`discord, teamspeak`) ou, no Windows, do app em foco;
+    - balanço esquerda/direita, com trava no meio (o volume geral mantém o balanço);
+    - atalhos de editor, um para cada sentido de giro, e zoom da tela;
+    - rolagem vertical e horizontal com a roda do mouse de verdade;
+    - brilho dos monitores por DDC/CI (`ddcutil` no Linux, `dxva2` no Windows; o comando lento não trava o pot, só o último valor é aplicado);
+    - velocidade do mouse, com trava no meio (Linux: só no KDE, vale até reiniciar a sessão; Windows: a velocidade do ponteiro).
   - Há ações prontas e o usuário cria as suas.
 - **Pop-up:** cada vínculo pode mostrar uma notificação no canto da tela, se "Permitir notificações" estiver ligado.
 - **Perfis:** cada perfil pertence a um modelo de deck. Ficam em `ejdeck.json` na pasta `C:/EJDeck` (Windows) ou `~/.ejdeck` (Linux). Na primeira vez, o app importa os perfis do app antigo dessa pasta sem apagá-los.

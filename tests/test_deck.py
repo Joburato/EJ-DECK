@@ -44,6 +44,17 @@ class Normalizacao(unittest.TestCase):
         self.assertEqual(cal, {"min": [10, 0, 0], "max": [1000, 1023, 1023]})
 
 
+class CentroEFino(unittest.TestCase):
+    def test_centro(self):
+        self.assertEqual([deck.centro(x) for x in (0.0, 0.46, 0.5, 0.54, 1.0)], [0.0, 0.5, 0.5, 0.5, 1.0])
+        valores = [deck.centro(x / 100) for x in range(101)]
+        self.assertEqual(valores, sorted(valores))          # nunca volta para trás ao girar
+
+    def test_fino(self):
+        self.assertAlmostEqual(deck.fino(0.5, 0.25), 0.55)
+        self.assertEqual((deck.fino(0.99, 0.5), deck.fino(0.01, -0.5)), (1.0, 0.0))
+
+
 class DebounceV1(unittest.TestCase):
     def test_ignora_repique_e_solta_depois(self):
         d = deck.Debounce(1)

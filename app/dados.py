@@ -111,6 +111,18 @@ def acoes_prontas():
         {"id": "vol-discord", "nome": "Discord", "icone": "chat", "tipo": "volume", "valor": "discord", "alvo": "pot", "aba": "Volume"},
         {"id": "vol-chrome", "nome": "Chrome", "icone": "globe", "tipo": "volume", "valor": "chrome", "alvo": "pot", "aba": "Volume"},
         {"id": "vol-firefox", "nome": "Firefox", "icone": "globe", "tipo": "volume", "valor": "firefox", "alvo": "pot", "aba": "Volume"},
+        {"id": "vol-chat-voz", "nome": "Chat de voz", "icone": "headphones", "tipo": "volume", "alvo": "pot",
+         "valor": "discord, teamspeak, ts3client, mumble", "aba": "Volume"},
+        {"id": "balanco", "nome": "Balanço esq./dir.", "icone": "headphones", "tipo": "balanco", "valor": "master",
+         "alvo": "pot", "aba": "Volume", "centro": True},
+        # pots: tela e mouse
+        {"id": "brilho", "nome": "Brilho da tela", "icone": "sun", "tipo": "brilho", "valor": "", "alvo": "pot", "aba": "Sistema"},
+        {"id": "rolagem-v", "nome": "Rolagem vertical", "icone": "scroll", "tipo": "rolagem", "valor": "v", "alvo": "pot", "aba": "Sistema"},
+        {"id": "rolagem-h", "nome": "Rolagem horizontal", "icone": "scroll", "tipo": "rolagem", "valor": "h", "alvo": "pot", "aba": "Sistema"},
+        {"id": "zoom-tela", "nome": "Zoom da tela", "icone": "zoom", "tipo": "editor", "valor": ["windows+=", "windows+-"],
+         "alvo": "pot", "aba": "Sistema"},
+        {"id": "velocidade-mouse", "nome": "Velocidade do mouse", "icone": "dial", "tipo": "mouse", "valor": "",
+         "alvo": "pot", "aba": "Sistema", "centro": True},
     ]
     for app, mapa in EDITORES.items():
         for nome, (inc, dec) in mapa.items():
@@ -135,7 +147,7 @@ def novo_perfil(dados, nome, modelo):
 
 def padrao():
     dados = {"config": {"tema": "escuro", "destaque": "#9D4EDD", "iniciarComPC": False, "fecharParaBandeja": True,
-                        "permitirNotificacoes": True, "notificarCamada": False,
+                        "permitirNotificacoes": True, "notificarCamada": False, "shiftFino": False,
                         "obs": {"host": "localhost", "porta": 4455, "senha": ""}, "perfilAtivo": {}, "ultimoModelo": "6P6B"},
              "acoes": acoes_prontas(), "perfis": {}}
     return dados
@@ -189,7 +201,8 @@ def remover_acao(dados, aid):
 
 
 def id_livre(dados, nome):
-    base = slug(nome) or "acao"
+    """Ações do usuário começam com 'u-': uma ação pronta nova nunca terá o mesmo id e não a substitui ao carregar."""
+    base = "u-" + (slug(nome) or "acao")
     ids = {a["id"] for a in dados["acoes"]}
     i, aid = 2, base
     while aid in ids:
@@ -219,9 +232,9 @@ def carregar(caminho=ARQ):
     base = padrao()
     for k, v in base["config"].items():
         dados["config"].setdefault(k, v)
-    prontas = {a["id"]: a for a in base["acoes"]}  # prontas não são editáveis: sempre a versão atual
-    ids = {a["id"] for a in dados["acoes"]}
-    dados["acoes"] = [prontas.get(a["id"], a) for a in dados["acoes"]] + [a for a in base["acoes"] if a["id"] not in ids]
+    # prontas não são editáveis: sempre a versão e a ordem atuais, e as do usuário depois delas
+    prontas = {a["id"] for a in base["acoes"]}
+    dados["acoes"] = base["acoes"] + [a for a in dados["acoes"] if a["id"] not in prontas]
     return dados, None
 
 

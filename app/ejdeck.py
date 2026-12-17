@@ -5,6 +5,7 @@
     python app/ejdeck.py --bandeja  começa escondido na bandeja (usado no início com o PC)
 """
 import copy
+import math
 import os
 import sys
 import threading
@@ -52,6 +53,9 @@ def descricao(a):
     return {"atalho": lambda: f"Atalho · {v}", "programa": lambda: f"Programa · {os.path.basename(v)}",
             "texto": lambda: f"Texto · {v[:30]}", "volume": lambda: f"Volume · {v}",
             "editor": lambda: f"Giro · → {v[0]}   ← {v[1]}", "sistema": lambda: SISTEMA.get(v, v),
+            "balanco": lambda: "Esquerda ↔ direita, com trava no meio", "brilho": lambda: "Brilho dos monitores (DDC/CI)",
+            "rolagem": lambda: "Roda do mouse " + ("vertical" if v == "v" else "horizontal"),
+            "mouse": lambda: "Velocidade do ponteiro, com trava no meio",
             "site": lambda: f"Site · {v}", "comando": lambda: f"Comando · {v[:40]}",
             "macro": lambda: f"Macro · {len([x for x in v.splitlines() if x.strip()])} passos",
             "alternar": lambda: "Alterna entre duas ações a cada aperto",
@@ -238,6 +242,8 @@ class Janela(QMainWindow):
         self.btns_antes = []
         self.segurando = {}     # botão -> {"cam", "feito"} enquanto está apertado e tem ação ao segurar
         self.alternancias = {}  # (perfil, camada, botão) -> 0/1: qual metade do "alternar" vem agora
+        self.aplicados = {}     # pot -> último valor mandado ao sistema (o modo fino parte dele)
+        self.acumulado = {}     # pot -> giro ainda não convertido em passo, no modo fino
         self.popup = W.PopupAcao()
         self.obs = OBS(self.cfg["obs"])
         self.obs.erro.connect(self._erro)
@@ -433,7 +439,7 @@ class Janela(QMainWindow):
         cam = s["camada"]
         if cam != self.camada_hw:
             self.camada_hw = self.vista = cam
-            self.ultimos = []
+            self.ultimos, self.aplicados, self.acumulado = [], {}, {}
             self.atualizar_tudo([self.pg_deck])
             if self.cfg["permitirNotificacoes"] and self.cfg["notificarCamada"]:
                 leds = "".join("●" if cam >> b & 1 else "○" for b in range(2))
@@ -452,19 +458,12 @@ class Janela(QMainWindow):
             if abs(v - antes) < dk.LIMIAR:
                 continue
             self.ultimos[i] = v
-            if s["shift"] or self.deck.calibrando:
+            fino = s["shift"] and self.cfg["shiftFino"]
+            if (s["shift"] and not fino) or self.deck.calibrando:
                 continue  # SHIFT segurado (embreagem) ou calibrando: o pot se move sem agir
             a, pop = D.vinculo(self.dados, self.perfil, cam, "pots", i)
-            if not a:
-                continue
-            if a["tipo"] == "volume":
-                sistema.definir_volume(a["valor"], v)
-            elif a["tipo"] == "editor":
-                tecla = a["valor"][0 if v > antes else 1]
-                for _ in range(max(1, round(abs(v - antes) * 1000) // 50)):
-                    sistema.pressionar(tecla)
-            if pop:
-                self.notificar(a, f"Pot {i + 1} · {round(v * 100)}%", v)
+            if a:
+                self.girar(i, a, pop, v, antes, fino)
         self.pg_deck.ao_vivo(s)
 
     # ---------- botões: toque curto, segurar e execução ----------
@@ -498,6 +497,36 @@ class Janela(QMainWindow):
         a = D.acao(self.dados, aid)
         if a:
             self.executar(a, f"Botão {i + 1} · Camada {cam + 1}{extra}", pop, (self.perfil, cam, i))
+
+    def girar(self, i, a, pop, v, antes, fino):
+        """Pot com valor absoluto (volume, brilho…) recebe a posição; os de passo (atalho, rolagem) recebem
+        quantos passos girou. No modo fino o absoluto anda 1/5 e o de passo dá 1 passo por vez."""
+        t = a["tipo"]
+        if t in ("editor", "rolagem"):
+            if fino:  # soma o giro e só dá um passo a cada PASSO_FINO: ~1/5 da velocidade normal
+                acc = self.acumulado.get(i, 0.0) + (v - antes)
+                passos = int(abs(acc) / dk.PASSO_FINO + 1e-9)  # 0,2 / 0,04 dá 4,999… em ponto flutuante
+                self.acumulado[i] = acc - math.copysign(passos * dk.PASSO_FINO, acc)
+                direita = acc > 0
+            else:
+                self.acumulado[i] = 0.0
+                passos = max(1, round(abs(v - antes) * 1000) // 50)
+                direita = v > antes
+            if t == "rolagem" and passos:
+                sistema.rolar(a["valor"], passos if direita else -passos)
+            elif t == "editor":
+                for _ in range(passos):
+                    sistema.pressionar(a["valor"][0 if direita else 1])
+            valor = v
+        else:
+            valor = dk.fino(self.aplicados.get(i, antes), v - antes) if fino else v
+            self.aplicados[i] = valor
+            if a.get("centro"):
+                valor = dk.centro(valor)
+            {"volume": lambda: sistema.definir_volume(a["valor"], valor), "balanco": lambda: sistema.balanco(valor),
+             "brilho": lambda: sistema.brilho(valor), "mouse": lambda: sistema.velocidade_mouse(valor)}[t]()
+        if pop:
+            self.notificar(a, f"Pot {i + 1} · {round(valor * 100)}%" + (" · fino" if fino else ""), valor)
 
     def executar(self, a, origem="", pop=False, chave=None):
         """Roda a ação; o texto do pop-up é a origem ou, quando a ação devolve algo útil, esse algo."""
@@ -1104,7 +1133,8 @@ class PaginaConfig(Pagina):
                 ("iniciarComPC", "power", "Iniciar com o PC", "Abre o EJ//DECK quando você entra no sistema"),
                 ("fecharParaBandeja", "tray", "Fechar para a bandeja", "O X esconde a janela e o deck continua funcionando"),
                 ("permitirNotificacoes", "bell", "Permitir notificações", "Liga os pop-ups das ações marcadas com notificação"),
-                ("notificarCamada", "layers", "Avisar ao trocar de camada", "Mostra um pop-up com a camada nova quando você aperta MODE")):
+                ("notificarCamada", "layers", "Avisar ao trocar de camada", "Mostra um pop-up com a camada nova quando você aperta MODE"),
+                ("shiftFino", "dial", "SHIFT faz ajuste fino", "Segurando SHIFT, o pot anda devagar em vez de travar")):
             h = QHBoxLayout()
             h.addWidget(caixa_icone(ic, False, 40, 20))
             h.addSpacing(10)
@@ -1533,9 +1563,9 @@ class NovaAcao(QFrame):
                 lay.addWidget(self.widgets[chave])
             elif chave == "volume":
                 campo = QLineEdit(v or "")
-                campo.setPlaceholderText("Nome do programa (ex.: spotify, obs, vlc)")
+                campo.setPlaceholderText("Ex.: spotify   ou   discord, teamspeak")
                 lay.addWidget(campo)
-                lay.addWidget(rotulo("Vale qualquer programa cujo nome contenha esse texto.", "sub2"))
+                lay.addWidget(rotulo("Vale todo programa cujo nome contenha o texto. Separe vários com vírgula.", "sub2"))
                 self.widgets[chave] = campo
             elif chave in ("site", "comando"):
                 campo = QLineEdit(v or "")

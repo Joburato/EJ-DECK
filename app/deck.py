@@ -74,6 +74,25 @@ def normalizar(raw, mn=0, mx=1023):
     return v
 
 
+def centro(v, zona=0.05):
+    """Trava no meio (para balanço e velocidade do mouse): perto de 50 % vira 50 % exato,
+    e o resto do giro é esticado para ainda chegar a 0 e 100 %."""
+    if abs(v - 0.5) <= zona:
+        return 0.5
+    if v < 0.5:
+        return v / (0.5 - zona) * 0.5
+    return 0.5 + (v - 0.5 - zona) / (0.5 - zona) * 0.5
+
+
+FATOR_FINO = 0.2  # com SHIFT no modo fino, o pot anda 1/5 do que andaria
+PASSO_FINO = 0.04  # no modo fino, um passo (tecla, rolagem) a cada 4 % de giro; o normal dá um por mensagem (~0,8 %)
+
+
+def fino(aplicado, delta):
+    """Ajuste fino: parte do último valor aplicado e anda só uma fração do giro."""
+    return min(1.0, max(0.0, aplicado + delta * FATOR_FINO))
+
+
 class Debounce:
     """Debounce por software para o v1: depois de uma troca aceita, ignora repiques por DEBOUNCE_V1.
     Deve ser chamado de novo mesmo sem linha nova, para soltar um botão cujo último repique foi ignorado."""

@@ -10,7 +10,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "app"))
 import dados  # noqa: E402
 import ejdeck  # noqa: E402
 
-METODOS = ("estado", "apertar", "soltar", "_segurou", "_disparar", "executar", "_macro", "_colar",
+METODOS = ("estado", "girar", "apertar", "soltar", "_segurou", "_disparar", "executar", "_macro", "_colar",
            "_trocar_perfil_por_acao", "ir_para_camada", "trocar_perfil", "notificar")
 
 
@@ -24,6 +24,7 @@ class JanelaFalsa:
         dados.novo_perfil(d, "Outro", "6P6B")
         self.camada_hw = self.vista = 0
         self.ultimos, self.btns_antes, self.segurando, self.alternancias = [], [], {}, {}
+        self.aplicados, self.acumulado = {}, {}
         self.agendados, self.popups = [], []
         self.deck = mock.Mock(calibrando=False)
         self.pg_deck = mock.Mock()
@@ -96,6 +97,43 @@ class Pots(Base):
         self.j.estado(snap([0.2] * 6))
         self.vol.assert_not_called()
         self.tecla.assert_not_called()
+
+    def test_shift_fino_anda_um_quinto_e_um_passo(self):
+        self.j.cfg["shiftFino"] = True
+        self.girar(shift=True)                              # +0,3 no master e +0,2 no zoom
+        self.assertAlmostEqual(self.vol.call_args.args[1], 0.56)   # 0,5 + 0,3 × 0,2
+        self.assertEqual(self.tecla.call_count, 5)          # editor: 0,2 de giro / 0,04 = 5 passos (normal: 4 a cada 0,2 de uma vez)
+        self.j.estado(snap([0.9, 0.7, 0.5, 0.5, 0.5, 0.5], shift=True))
+        self.assertAlmostEqual(self.vol.call_args.args[1], 0.58)   # continua do valor fino, não do pot
+        self.j.estado(snap([0.95, 0.7, 0.5, 0.5, 0.5, 0.5]))
+        self.assertAlmostEqual(self.vol.call_args.args[1], 0.95)   # soltou o SHIFT: volta a seguir o pot
+
+    def test_fino_no_editor_e_um_quinto_dos_passos_normais(self):
+        self.j.cfg["shiftFino"] = True
+        pos = 0.5
+        for shift in (False, True):                          # 25 mensagens pequenas de 0,008, como o firmware manda
+            self.tecla.reset_mock()
+            for _ in range(25):
+                pos += 0.008
+                self.j.estado(snap([0.5, pos, 0.5, 0.5, 0.5, 0.5], shift=shift))
+            normal_ou_fino = self.tecla.call_count
+            if not shift:
+                normal = normal_ou_fino
+        self.assertEqual((normal, normal_ou_fino), (25, 5))  # normal: 1 por mensagem; fino: 1 a cada 0,04
+
+    def test_novos_pots(self):
+        cam = self.j.dados["perfis"][self.j.perfil]["camadas"][0]["pots"]
+        for i, aid in enumerate(("rolagem-v", "balanco", "brilho", "velocidade-mouse")):
+            cam[i] = {"acao": aid, "popup": False}
+        with mock.patch.object(ejdeck.sistema, "rolar") as rolar, \
+                mock.patch.object(ejdeck.sistema, "balanco") as bal, \
+                mock.patch.object(ejdeck.sistema, "brilho") as bri, \
+                mock.patch.object(ejdeck.sistema, "velocidade_mouse") as mou:
+            self.j.estado(snap([0.4, 0.52, 0.8, 0.53, 0.5, 0.5]))
+        rolar.assert_called_once_with("v", -2)              # girou 0,1 para a esquerda: 2 passos para cima
+        bal.assert_called_once_with(0.5)                    # 0,52 cai na trava do meio
+        bri.assert_called_once_with(0.8)
+        mou.assert_called_once_with(0.5)
 
     def test_troca_de_camada_nao_pula_o_volume(self):
         self.girar(camada=1)                                # pot já estava em outra posição na camada nova

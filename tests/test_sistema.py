@@ -13,6 +13,28 @@ class Combos(unittest.TestCase):
         self.assertEqual(sistema.separar_combo("page down"), ["page down"])
         self.assertEqual(sistema.separar_combo("+"), ["+"])
 
+    def test_grupo_de_programas(self):
+        self.assertEqual(sistema.nomes_do_grupo("Discord, TeamSpeak ,, "), ["discord", "teamspeak"])
+
+    def test_lento_pula_valores_do_meio(self):
+        import threading
+        feitos, solta = [], threading.Event()
+
+        def lento(v):
+            solta.wait(2)
+            feitos.append(v)
+        l = sistema.Lento(lento, "teste")
+        l.pedir(1)
+        for v in (2, 3, 4):                                 # chegam enquanto o 1 ainda roda
+            l.pedir(v)
+        solta.set()
+        for _ in range(100):
+            if feitos[-1:] == [4]:
+                break
+            threading.Event().wait(0.02)
+        self.assertEqual(feitos[-1], 4)
+        self.assertLessEqual(len(feitos), 2)                # o 2 e o 3 foram pulados
+
     @unittest.skipIf(sistema.WINDOWS, "nomes do evdev só no Linux")
     def test_nomes_dos_editores_tem_tecla_no_linux(self):
         try:
