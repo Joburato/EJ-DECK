@@ -115,6 +115,11 @@ if WINDOWS:
         except Exception as e:  # COM levanta tipos variados
             _falhou(f"Volume ({alvo}): {e}")
 
+    def trocar_dispositivo(saida):
+        # shortcut: o Windows não tem API pública para mudar o dispositivo padrão (só a IPolicyConfig, não
+        # documentada). Implementar com ela se alguém pedir.
+        _falhou("Trocar saída/microfone ainda não funciona no Windows.")
+
     def programas_com_audio():
         """Programas com sessão de áudio no Windows (inclui os que estão abertos mas em silêncio)."""
         try:
@@ -170,6 +175,30 @@ else:
                     pa.volume_set_all_chans(si, v)
         _com_pulse(f, f"Volume ({alvo})")
 
+    def trocar_dispositivo(saida):
+        """Passa para a próxima saída (saida=True) ou microfone e leva junto o que está tocando/gravando.
+        Devolve o nome do dispositivo novo, para o pop-up."""
+        def f(pa):
+            info = pa.server_info()
+            if saida:
+                lista, atual = pa.sink_list(), info.default_sink_name
+            else:
+                lista, atual = [s for s in pa.source_list() if not s.name.endswith(".monitor")], info.default_source_name
+            # sem nada plugado em nenhuma entrada (ex.: P2 da placa-mãe vazio) o sistema recusa virar padrão
+            lista = [d for d in lista if not d.port_list or any(p.available != "no" for p in d.port_list)]
+            if len(lista) < 2:
+                return lista[0].description if lista else None
+            nomes = [d.name for d in lista]
+            novo = lista[(nomes.index(atual) + 1) % len(lista) if atual in nomes else 0]
+            pa.default_set(novo)
+            for x in (pa.sink_input_list() if saida else pa.source_output_list()):
+                try:
+                    (pa.sink_input_move if saida else pa.source_output_move)(x.index, novo.index)
+                except Exception:  # stream que não pode mudar (ex.: fixo pelo programa): segue para o próximo
+                    pass
+            return novo.description
+        return _com_pulse(f, "Trocar saída" if saida else "Trocar microfone")
+
     # serviços do sistema que se ligam ao PipeWire mas não são programas do usuário
     SISTEMA_AUDIO = ("pipewire", "wireplumber", "plasmashell", "kwin", "kded", "pulseaudio", "pavucontrol", "pactl",
                      "python", "xdg-desktop-portal", "polkit", "uresourced", "ksmserver", "org_kde_powerdevil")
@@ -193,7 +222,18 @@ else:
         return _com_pulse(f, "Mutar mic")
 
 
-# ---------------- programas e início automático ----------------
+# ---------------- programas, comandos e início automático ----------------
+
+def rodar_comando(cmd):
+    """Roda um comando do usuário no shell (até 30 s). Devolve (ok, primeira linha da saída). Chame fora da UI."""
+    try:
+        r = subprocess.run(cmd, shell=True, capture_output=True, text=True, timeout=30,
+                           creationflags=subprocess.CREATE_NO_WINDOW if WINDOWS else 0)
+    except (OSError, subprocess.TimeoutExpired) as e:
+        return False, str(e)
+    saida = (r.stdout.strip() or r.stderr.strip()).splitlines()
+    return r.returncode == 0, saida[0] if saida else ("ok" if r.returncode == 0 else f"saiu com código {r.returncode}")
+
 
 def abrir(caminho):
     try:

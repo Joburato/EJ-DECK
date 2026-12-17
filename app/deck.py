@@ -304,6 +304,11 @@ class Deck:
             self.enviar_leds()
         self.ao_mudar("estado", self)
 
+    def ir_para_camada(self, c):
+        """Ação 'ir para a camada N': muda a camada sem o MODE e acende os LEDs dela."""
+        self.camadas.camada = c % 4
+        self.enviar_leds()
+
     def enviar_leds(self):
         """Só o v2 ouve o PC; no v1 os LEDs são do firmware."""
         if self.ser and self.info and self.info["versao"] >= 2:

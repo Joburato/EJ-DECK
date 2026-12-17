@@ -94,6 +94,38 @@ class Dados(unittest.TestCase):
         valores = {a["valor"] for a in d["acoes"] if a["tipo"] == "atalho"}
         self.assertTrue({"f15", "f23", "shift+f15", "shift+f23"} <= valores)
 
+    def test_macro(self):
+        self.assertEqual(dados.ler_macro("Tecla ctrl+c\n\n espera 200\ntexto  Olá mundo "),
+                         [("tecla", "ctrl+c"), ("espera", 200), ("texto", " Olá mundo")])
+        for ruim, linha in (("pular 3", "linha 1"), ("tecla ctrl+c\nespera muito", "linha 2"),
+                            ("espera 99999", "linha 1"), ("tecla", "linha 1")):
+            with self.assertRaises(ValueError) as e:
+                dados.ler_macro(ruim)
+            self.assertIn(linha, str(e.exception))
+        with self.assertRaises(ValueError):
+            dados.ler_macro("  \n")
+
+    def test_prontas_antigas_sao_atualizadas_ao_carregar(self):
+        d = dados.padrao()
+        velha = dados.acao(d, "copiar")
+        velha.pop("aba")
+        velha["nome"] = "Nome antigo"
+        d["acoes"] = [a for a in d["acoes"] if a["id"] != "trocar-saida"]   # pronta que ainda não existia
+        dados.salvar(d, self.arq)
+        d2, _ = dados.carregar(self.arq)
+        self.assertEqual((dados.acao(d2, "copiar")["nome"], dados.aba(dados.acao(d2, "copiar"))), ("Copiar", "Apps"))
+        self.assertIsNotNone(dados.acao(d2, "trocar-saida"))
+
+    def test_remover_acao_limpa_segurar_e_alternar(self):
+        d = dados.padrao()
+        nome = dados.perfil_ativo(d, "6P6B")
+        d["perfis"][nome]["camadas"][0]["botoes"][0] = {"acao": "copiar", "popup": False, "longo": "colar"}
+        d["acoes"].append({"id": "alt", "nome": "Alt", "icone": "toggle", "tipo": "alternar",
+                           "valor": ["copiar", "colar"], "alvo": "botao"})
+        dados.remover_acao(d, "colar")
+        self.assertIsNone(d["perfis"][nome]["camadas"][0]["botoes"][0]["longo"])
+        self.assertEqual(dados.acao(d, "alt")["valor"], ["copiar", None])
+
 
 if __name__ == "__main__":
     unittest.main()

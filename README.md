@@ -79,7 +79,16 @@ python -m unittest discover tests
 - **Camadas:** cada perfil tem 4. O MODE avança uma camada e SHIFT + MODE volta uma. Os LEDs 1 e 2 mostram a camada em binário (camada 1 = os dois apagados, 2 = LED 1, 3 = LED 2, 4 = os dois). O LED SHIFT acende enquanto o SHIFT está segurado. No firmware v1 a camada aparece só na tela, porque os LEDs dele são do firmware.
 - **SHIFT segurado:** trava os pots. Dá para reposicionar um pot sem mudar volume nem disparar atalho.
 - **Ações:** cada pot e botão de cada camada aponta para uma ação (nome, ícone e tipo).
-  - Botões: atalho de teclado, abrir programa, digitar texto (pela área de transferência, para os acentos saírem certos) e mutar o microfone.
+  - Botões, em três abas (Geral, Apps, Teclas):
+    - atalho de teclado, abrir programa, digitar texto (pela área de transferência, para os acentos saírem certos) e abrir site;
+    - mídia (play/pause, próxima, anterior, volume ±, mutar), mutar o microfone, trocar a saída de áudio e o microfone (no Linux; o Windows não tem API pública para isso);
+    - comando no shell, com a 1ª linha da saída no pop-up;
+    - macro: um passo por linha (`tecla ctrl+c`, `texto Olá`, `espera 200`, `abrir obs`, `site github.com`);
+    - alternar: cada aperto roda uma de duas ações; o botão desenhado mostra 1 ou 2;
+    - próximo/anterior perfil, ir para um perfil e ir direto para uma camada;
+    - OBS pelo obs-websocket 5 (gravar, live, pausar, replay, trocar cena, mutar fonte), sem depender da janela em foco. Endereço, porta e senha em **Configurações > OBS**;
+    - Discord: mutar e ensurdecer (Ctrl+Shift+M / D; marque-os como atalhos globais no Discord).
+  - **Ao segurar:** cada botão pode ter uma segunda ação, que roda se ele ficar apertado por mais de meio segundo. Sem ela, o botão age na hora em que é apertado.
   - Pots: volume (geral, microfone, um programa ou, no Windows, o app em foco) e atalhos de editor, um para cada sentido de giro.
   - Há ações prontas e o usuário cria as suas.
 - **Pop-up:** cada vínculo pode mostrar uma notificação no canto da tela, se "Permitir notificações" estiver ligado.

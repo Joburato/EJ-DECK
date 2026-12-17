@@ -94,10 +94,18 @@ def qss():
                                 border-radius: 10px; font-size: 14px; }}
     QPushButton[k="chip"] {{ border-radius: 15px; min-height: 30px; padding: 0 14px; background: {t['card2']};
                              border: 1px solid {t['line']}; }}
+    QPushButton[k="modo"] {{ border-radius: 10px; min-height: 44px; padding: 4px 12px; text-align: left;
+                             background: {t['card']}; border: 1px solid {t['line']}; color: {t['text2']}; }}
+    QPushButton[k="modo"]:checked {{ background: {t['accentSoft']}; border: 2px solid {t['accent']}; color: {t['text']}; }}
     QPushButton[k="chip"]:checked {{ background: {t['accentSoft']}; border: 1px solid {t['accent']}; }}
     QLineEdit, QPlainTextEdit {{ background: {t['card']}; border: 1px solid {t['line']}; border-radius: 10px;
                                  padding: 9px 12px; selection-background-color: {t['accent']}; }}
     QLineEdit:focus, QPlainTextEdit:focus {{ border-color: {t['accent']}; }}
+    QComboBox {{ background: {t['card']}; border: 1px solid {t['line']}; border-radius: 8px; padding: 7px 12px;
+                 min-height: 20px; }}
+    QComboBox:focus, QComboBox:hover {{ border-color: {t['accent']}; }}
+    QComboBox QAbstractItemView {{ background: {t['card']}; border: 1px solid {t['line']};
+                                   selection-background-color: {t['accentSoft']}; outline: none; }}
     QScrollArea {{ background: transparent; border: none; }}
     QScrollArea > QWidget > QWidget {{ background: transparent; }}
     QScrollBar:vertical {{ background: transparent; width: 8px; }}
@@ -292,6 +300,7 @@ class BotaoDeck(QAbstractButton):
         self.setCursor(Qt.PointingHandCursor)
         self.nome, self.ic = "Livre", None
         self.selecionado = self.apertado = False
+        self.alt = None  # ação "alternar": 1 ou 2, a metade que roda no próximo aperto
 
     def definir(self, nome=None, ic=None, apertado=None):
         if nome is not None:
@@ -317,6 +326,13 @@ class BotaoDeck(QAbstractButton):
                            28 if self.lado > 80 else 26)
         else:
             desenhar_icone(p, "plus", "#55555F", x + self.lado / 2, self.lado / 2, 20)
+        if self.alt:
+            p.setPen(Qt.NoPen)
+            p.setBrush(QColor(T["accent"]))
+            p.drawEllipse(QPointF(x + self.lado - 6, 6), 9, 9)
+            p.setPen(QColor("#FFFFFF"))
+            p.setFont(fonte(11, 800))
+            p.drawText(QRectF(x + self.lado - 15, -3, 18, 18), Qt.AlignCenter, str(self.alt))
         p.setFont(fonte(12 if self.lado < 80 else 13, 600))
         p.setPen(QColor("#FFFFFF" if self.ic or aceso else "#8A8A94"))  # o corpo do deck é escuro nos dois temas
         p.drawText(QRectF(0, self.lado + 6, self.width(), 22), Qt.AlignCenter, elidir(p, self.nome, self.width() - 4))

@@ -1,45 +1,84 @@
-"""Janela.estado: o que o deck faz virar ação (embreagem do SHIFT, calibração, passos do editor, troca de camada)."""
+"""Janela.estado e a execução das ações: embreagem do SHIFT, calibração, passos do editor, troca de camada,
+toque curto x segurar, alternar, perfil, camada e macro. A Janela real é um QMainWindow; aqui os métodos
+dela rodam numa classe falsa, com o QTimer trocado por uma fila que o teste esvazia na mão."""
 import os
 import sys
 import unittest
-from types import SimpleNamespace
 from unittest import mock
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "app"))
 import dados  # noqa: E402
 import ejdeck  # noqa: E402
 
-
-def janela_falsa():
-    d = dados.padrao()
-    perfil = dados.perfil_ativo(d, "6P6B")
-    cams = d["perfis"][perfil]["camadas"]
-    cams[0]["pots"][0] = {"acao": "vol-master", "popup": False}
-    cams[0]["pots"][1] = {"acao": "ed-resolve-zoom", "popup": False}
-    cams[1]["pots"][0] = {"acao": "vol-mic", "popup": False}
-    cams[0]["botoes"][2] = {"acao": "copiar", "popup": False}
-    j = SimpleNamespace(dados=d, perfil=perfil, cfg=d["config"], camada_hw=0, vista=0, ultimos=[],
-                        deck=SimpleNamespace(calibrando=False), pg_deck=SimpleNamespace(ao_vivo=lambda s: None),
-                        executados=[], notificar=lambda *a: None, popup=SimpleNamespace(mostrar=lambda *a: None))
-    j.atualizar_tudo = lambda paginas=None: None
-    j.executar = j.executados.append
-    return j
+METODOS = ("estado", "apertar", "soltar", "_segurou", "_disparar", "executar", "_macro", "_colar",
+           "_trocar_perfil_por_acao", "ir_para_camada", "trocar_perfil", "notificar")
 
 
-def snap(pots, camada=0, shift=False, apertados=()):
-    return {"pots": pots, "btns": [False] * 8, "apertados": list(apertados), "camada": camada, "shift": shift}
+class JanelaFalsa:
+    locals().update({m: getattr(ejdeck.Janela, m) for m in METODOS})
+
+    def __init__(self):
+        d = self.dados = dados.padrao()
+        self.cfg, self.modelo = d["config"], "6P6B"
+        self.perfil = dados.perfil_ativo(d, "6P6B")
+        dados.novo_perfil(d, "Outro", "6P6B")
+        self.camada_hw = self.vista = 0
+        self.ultimos, self.btns_antes, self.segurando, self.alternancias = [], [], {}, {}
+        self.agendados, self.popups = [], []
+        self.deck = mock.Mock(calibrando=False)
+        self.pg_deck = mock.Mock()
+        self.obs = mock.Mock()
+        self.popup = mock.Mock()
+        self.popup.mostrar.side_effect = lambda *a: self.popups.append(a)
+
+    def _agendar(self, ms, f):
+        self.agendados.append((ms, f))
+
+    def rodar_agendados(self):
+        while self.agendados:
+            self.agendados.pop(0)[1]()
+
+    def salvar(self):
+        pass
+
+    def atualizar_tudo(self, paginas=None):
+        pass
+
+    def ligar(self, cam, alvo, i, aid, **extra):
+        self.dados["perfis"][self.perfil]["camadas"][cam][alvo][i] = {"acao": aid, "popup": False, **extra}
 
 
-class Estado(unittest.TestCase):
+def snap(pots, camada=0, shift=False, apertados=(), btns=None):
+    return {"pots": pots, "btns": (btns or [False] * 6) + [False, False], "apertados": list(apertados),
+            "camada": camada, "shift": shift}
+
+
+class Base(unittest.TestCase):
     def setUp(self):
         self.vol = mock.patch.object(ejdeck.sistema, "definir_volume").start()
         self.tecla = mock.patch.object(ejdeck.sistema, "pressionar").start()
         self.addCleanup(mock.patch.stopall)
-        self.j = janela_falsa()
-        ejdeck.Janela.estado(self.j, snap([0.5] * 6))  # primeira leitura só guarda a posição
+        self.j = JanelaFalsa()
+        self.j.estado(snap([0.5] * 6))  # primeira leitura só guarda a posição
+
+    def apertar(self, i, segurar=False):
+        btns = [k == i for k in range(6)]
+        self.j.estado(snap([0.5] * 6, camada=self.j.camada_hw, apertados=[i], btns=btns))
+        if segurar:  # o tempo passou com o botão ainda apertado
+            self.j.rodar_agendados()
+        self.j.estado(snap([0.5] * 6, camada=self.j.camada_hw))
+        self.j.rodar_agendados()
+
+
+class Pots(Base):
+    def setUp(self):
+        super().setUp()
+        self.j.ligar(0, "pots", 0, "vol-master")
+        self.j.ligar(0, "pots", 1, "ed-resolve-zoom")
+        self.j.ligar(1, "pots", 0, "vol-mic")
 
     def girar(self, **kw):
-        ejdeck.Janela.estado(self.j, snap([0.8, 0.7, 0.5, 0.5, 0.5, 0.5], **kw))
+        self.j.estado(snap([0.8, 0.7, 0.5, 0.5, 0.5, 0.5], **kw))
 
     def test_primeira_leitura_nao_age(self):
         self.vol.assert_not_called()
@@ -54,7 +93,7 @@ class Estado(unittest.TestCase):
     def test_shift_segurado_e_calibracao_travam_os_pots(self):
         self.girar(shift=True)
         self.j.deck.calibrando = True
-        ejdeck.Janela.estado(self.j, snap([0.2] * 6))
+        self.j.estado(snap([0.2] * 6))
         self.vol.assert_not_called()
         self.tecla.assert_not_called()
 
@@ -62,12 +101,66 @@ class Estado(unittest.TestCase):
         self.girar(camada=1)                                # pot já estava em outra posição na camada nova
         self.vol.assert_not_called()
         self.assertEqual((self.j.camada_hw, self.j.vista), (1, 1))
-        ejdeck.Janela.estado(self.j, snap([0.9, 0.7, 0.5, 0.5, 0.5, 0.5], camada=1))
+        self.j.estado(snap([0.9, 0.7, 0.5, 0.5, 0.5, 0.5], camada=1))
         self.vol.assert_called_once_with("mic", 0.9)
 
-    def test_botao_dispara_a_acao_da_camada(self):
-        ejdeck.Janela.estado(self.j, snap([0.5] * 6, apertados=[2]))
-        self.assertEqual([a["id"] for a in self.j.executados], ["copiar"])
+
+class Botoes(Base):
+    def test_toque_dispara_na_hora(self):
+        self.j.ligar(0, "botoes", 2, "copiar")
+        self.j.estado(snap([0.5] * 6, apertados=[2], btns=[False, False, True, False, False, False]))
+        self.tecla.assert_called_once_with("ctrl+c")       # sem ação ao segurar: não espera soltar
+
+    def test_toque_curto_e_segurar(self):
+        self.j.ligar(0, "botoes", 0, "copiar", longo="colar")
+        self.apertar(0)
+        self.tecla.assert_called_once_with("ctrl+c")
+        self.tecla.reset_mock()
+        self.apertar(0, segurar=True)
+        self.tecla.assert_called_once_with("ctrl+v")       # segurou: só a ação longa, nada ao soltar
+
+    def test_so_acao_de_segurar(self):
+        self.j.ligar(0, "botoes", 3, None, longo="colar")
+        self.apertar(3)
+        self.tecla.assert_not_called()                     # toque curto num botão só com "ao segurar": nada
+        self.apertar(3, segurar=True)
+        self.tecla.assert_called_once_with("ctrl+v")
+
+    def test_alternar(self):
+        self.j.dados["acoes"].append({"id": "rec", "nome": "Rec", "icone": "record", "tipo": "alternar",
+                                      "valor": ["copiar", "colar"], "alvo": "botao"})
+        self.j.ligar(0, "botoes", 1, "rec")
+        for _ in range(3):
+            self.apertar(1)
+        self.assertEqual([c.args[0] for c in self.tecla.call_args_list], ["ctrl+c", "ctrl+v", "ctrl+c"])
+
+    def test_perfil_e_camada(self):
+        self.j.ligar(0, "botoes", 0, "perfil-proximo")
+        self.j.ligar(0, "botoes", 1, "camada-3")
+        self.apertar(1)
+        self.j.deck.ir_para_camada.assert_called_once_with(2)
+        self.assertEqual(self.j.camada_hw, 2)
+        perfil = self.j.perfil
+        self.j.ligar(0, "botoes", 0, "perfil-proximo")
+        self.j.camada_hw = 0
+        self.apertar(0)
+        self.assertNotEqual(self.j.perfil, perfil)
+        self.assertEqual(self.j.cfg["perfilAtivo"]["6P6B"], self.j.perfil)
+
+    def test_macro_em_ordem_com_esperas(self):
+        self.j.dados["acoes"].append({"id": "m", "nome": "M", "icone": "list", "tipo": "macro", "alvo": "botao",
+                                      "valor": "tecla ctrl+a\nespera 300\ntecla ctrl+c"})
+        self.j.ligar(0, "botoes", 4, "m")
+        self.j.estado(snap([0.5] * 6, apertados=[4], btns=[False] * 4 + [True, False]))
+        self.assertEqual(self.tecla.call_args_list, [mock.call("ctrl+a")])
+        self.assertEqual(self.j.agendados[0][0], 40)
+        self.j.rodar_agendados()
+        self.assertEqual([c.args[0] for c in self.tecla.call_args_list], ["ctrl+a", "ctrl+c"])
+
+    def test_obs(self):
+        self.j.ligar(0, "botoes", 0, "obs-togglerecord")
+        self.apertar(0)
+        self.j.obs.enviar.assert_called_once_with("ToggleRecord", None)
 
 
 if __name__ == "__main__":

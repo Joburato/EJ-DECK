@@ -56,21 +56,53 @@ def slug(s):
     return re.sub(r"[^a-z0-9]+", "-", s.lower()).strip("-")
 
 
+ABAS = {"botao": ["Geral", "Apps", "Teclas"], "pot": ["Volume", "Edição", "Sistema"]}
+OBS_REQUISICOES = {  # requestType do obs-websocket 5 -> (nome, ícone, precisa de nome de cena/fonte)
+    "ToggleRecord": ("Gravar/parar", "record", False), "ToggleStream": ("Live on/off", "broadcast", False),
+    "ToggleRecordPause": ("Pausar gravação", "pause", False), "SaveReplayBuffer": ("Salvar replay", "replay", False),
+    "ToggleReplayBuffer": ("Replay on/off", "replay", False), "SetCurrentProgramScene": ("Trocar cena", "monitor", True),
+    "ToggleInputMute": ("Mutar fonte", "micoff", True)}
+
+
+def aba(a):
+    return a.get("aba") or ABAS[a["alvo"]][0]
+
+
+def _botao(aid, nome, icone, tipo, valor, aba_):
+    return {"id": aid, "nome": nome, "icone": icone, "tipo": tipo, "valor": valor, "alvo": "botao", "aba": aba_}
+
+
 def acoes_prontas():
+    g = "Geral"
     a = [
-        # botões
-        {"id": "play-pause", "nome": "Play/Pause", "icone": "play", "tipo": "atalho", "valor": "play/pause media", "alvo": "botao"},
-        {"id": "proxima-faixa", "nome": "Próxima faixa", "icone": "next", "tipo": "atalho", "valor": "next track", "alvo": "botao"},
-        {"id": "mutar-som", "nome": "Mutar som", "icone": "volume", "tipo": "atalho", "valor": "volume mute", "alvo": "botao"},
-        {"id": "mutar-mic", "nome": "Mutar mic", "icone": "micoff", "tipo": "sistema", "valor": "mutar-mic", "alvo": "botao"},
-        {"id": "captura", "nome": "Captura de tela", "icone": "camera", "tipo": "atalho", "valor": "print screen", "alvo": "botao"},
-        {"id": "bloquear", "nome": "Bloquear PC", "icone": "lock", "tipo": "atalho", "valor": "windows+l", "alvo": "botao"},
-        {"id": "desfazer", "nome": "Desfazer", "icone": "undo", "tipo": "atalho", "valor": "ctrl+z", "alvo": "botao"},
-        {"id": "copiar", "nome": "Copiar", "icone": "copy", "tipo": "atalho", "valor": "ctrl+c", "alvo": "botao"},
-        {"id": "colar", "nome": "Colar", "icone": "copy", "tipo": "atalho", "valor": "ctrl+v", "alvo": "botao"},
+        # botões: mídia e sistema
+        _botao("play-pause", "Play/Pause", "play", "atalho", "play/pause media", g),
+        _botao("proxima-faixa", "Próxima faixa", "next", "atalho", "next track", g),
+        _botao("faixa-anterior", "Faixa anterior", "prev", "atalho", "previous track", g),
+        _botao("volume-mais", "Volume +", "volup", "atalho", "volume up", g),
+        _botao("volume-menos", "Volume −", "voldown", "atalho", "volume down", g),
+        _botao("mutar-som", "Mutar som", "volume", "atalho", "volume mute", g),
+        _botao("mutar-mic", "Mutar mic", "micoff", "sistema", "mutar-mic", g),
+        _botao("trocar-saida", "Trocar saída de áudio", "headphones", "sistema", "proxima-saida", g),
+        _botao("trocar-mic", "Trocar microfone", "mic", "sistema", "proximo-mic", g),
+        _botao("captura", "Captura de tela", "camera", "atalho", "print screen", g),
+        _botao("bloquear", "Bloquear PC", "lock", "atalho", "windows+l", g),
+        # botões: perfis e camadas do próprio deck
+        _botao("perfil-proximo", "Próximo perfil", "folder", "perfil", "+1", g),
+        _botao("perfil-anterior", "Perfil anterior", "folder", "perfil", "-1", g),
+        *(_botao(f"camada-{c + 1}", f"Ir para a camada {c + 1}", "layers", "camada", c, g) for c in range(4)),
+        # botões: programas
+        _botao("desfazer", "Desfazer", "undo", "atalho", "ctrl+z", "Apps"),
+        _botao("copiar", "Copiar", "copy", "atalho", "ctrl+c", "Apps"),
+        _botao("colar", "Colar", "copy", "atalho", "ctrl+v", "Apps"),
+        # Discord não tem API simples: são os atalhos padrão; no Discord, marque-os como atalhos globais
+        _botao("discord-mutar", "Discord: mutar", "micoff", "atalho", "ctrl+shift+m", "Apps"),
+        _botao("discord-ensurdecer", "Discord: ensurdecer", "headphones", "atalho", "ctrl+shift+d", "Apps"),
+        *(_botao(f"obs-{slug(req)}", f"OBS: {nome}", ic, "obs", {"req": req}, "Apps")
+          for req, (nome, ic, precisa) in OBS_REQUISICOES.items() if not precisa),
         # teclas padrão do app antigo (F15–F23 e Shift+F15–F23), boas para atalhos globais do OBS e afins
-        *({"id": f"tecla-{p}f{n}", "nome": f"{p.title()}F{n}", "icone": "keyboard", "tipo": "atalho",
-           "valor": f"{p}f{n}", "alvo": "botao"} for p in ("", "shift+") for n in range(15, 24)),
+        *(_botao(f"tecla-{p}f{n}", f"{p.title()}F{n}", "keyboard", "atalho", f"{p}f{n}", "Teclas")
+          for p in ("", "shift+") for n in range(15, 24)),
         # pots: volume
         {"id": "vol-master", "nome": "Master", "icone": "volume", "tipo": "volume", "valor": "master", "alvo": "pot", "aba": "Volume"},
         {"id": "vol-mic", "nome": "Microfone", "icone": "mic", "tipo": "volume", "valor": "mic", "alvo": "pot", "aba": "Volume"},
@@ -103,7 +135,8 @@ def novo_perfil(dados, nome, modelo):
 
 def padrao():
     dados = {"config": {"tema": "escuro", "destaque": "#9D4EDD", "iniciarComPC": False, "fecharParaBandeja": True,
-                        "permitirNotificacoes": True, "notificarCamada": False, "perfilAtivo": {}, "ultimoModelo": "6P6B"},
+                        "permitirNotificacoes": True, "notificarCamada": False,
+                        "obs": {"host": "localhost", "porta": 4455, "senha": ""}, "perfilAtivo": {}, "ultimoModelo": "6P6B"},
              "acoes": acoes_prontas(), "perfis": {}}
     return dados
 
@@ -130,10 +163,15 @@ def perfil_ativo(dados, modelo):
 
 def vinculo(dados, perfil, camada, alvo, i):
     """alvo = 'pots' | 'botoes'. Devolve ({acao}, popup) ou (None, False)."""
-    lista = dados["perfis"][perfil]["camadas"][camada][alvo]
-    v = lista[i] if i < len(lista) else None
+    v = vinculo_cru(dados, perfil, camada, alvo, i)
     a = v and acao(dados, v["acao"])
     return (a, v["popup"]) if a else (None, False)
+
+
+def vinculo_cru(dados, perfil, camada, alvo, i):
+    """O dict do vínculo ({acao, popup, longo?}) ou None."""
+    lista = dados["perfis"][perfil]["camadas"][camada][alvo]
+    return lista[i] if i < len(lista) else None
 
 
 def remover_acao(dados, aid):
@@ -142,6 +180,12 @@ def remover_acao(dados, aid):
         for cam in p["camadas"]:
             for alvo in ("pots", "botoes"):
                 cam[alvo] = [None if v and v["acao"] == aid else v for v in cam[alvo]]
+                for v in cam[alvo]:
+                    if v and v.get("longo") == aid:
+                        v["longo"] = None
+    for a in dados["acoes"]:  # alternar que apontava para ela perde essa metade
+        if a["tipo"] == "alternar" and aid in a["valor"]:
+            a["valor"] = [None if x == aid else x for x in a["valor"]]
 
 
 def id_livre(dados, nome):
@@ -175,8 +219,9 @@ def carregar(caminho=ARQ):
     base = padrao()
     for k, v in base["config"].items():
         dados["config"].setdefault(k, v)
+    prontas = {a["id"]: a for a in base["acoes"]}  # prontas não são editáveis: sempre a versão atual
     ids = {a["id"] for a in dados["acoes"]}
-    dados["acoes"] += [a for a in base["acoes"] if a["id"] not in ids]  # ações prontas novas de versões futuras
+    dados["acoes"] = [prontas.get(a["id"], a) for a in dados["acoes"]] + [a for a in base["acoes"] if a["id"] not in ids]
     return dados, None
 
 
@@ -194,6 +239,30 @@ CAMADA_ANTIGA = [("btn_macros_deej", "btn{}", "pot_programs_deej"),
                  ("btn_macros_shift_deej", "btn{}_shift", None),
                  ("btn_macros_color", "btn{}", "pot_programs_editor"),
                  ("btn_macros_shift_color", "btn{}_shift", None)]
+
+
+MACRO_PASSOS = ("tecla", "texto", "espera", "abrir", "site")
+
+
+def ler_macro(texto):
+    """Uma linha por passo: 'tecla ctrl+c', 'texto Olá', 'espera 200', 'abrir obs', 'site github.com'.
+    Devolve [(passo, valor)]; ValueError com o número da linha se algo estiver errado."""
+    passos = []
+    for n, linha in enumerate(texto.splitlines(), 1):
+        if not linha.strip():
+            continue
+        passo, _, valor = linha.strip().partition(" ")
+        passo = passo.lower()
+        if passo not in MACRO_PASSOS or not valor.strip():
+            raise ValueError(f"linha {n}: use {', '.join(MACRO_PASSOS)} seguido do valor")
+        if passo == "espera":
+            if not valor.strip().isdigit() or int(valor) > 10000:
+                raise ValueError(f"linha {n}: a espera é em milissegundos, até 10000")
+            valor = int(valor)
+        passos.append((passo, valor if passo in ("texto", "espera") else valor.strip()))
+    if not passos:
+        raise ValueError("a macro está vazia")
+    return passos
 
 
 def acao_volume(dados, programa):
