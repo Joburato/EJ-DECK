@@ -1,0 +1,14 @@
+Drivers USB do deck para Windows. O instalador do EJ//DECK instala com "pnputil /add-driver *.inf /subdirs /install"
+(opção "Instalar o driver USB do deck"). Sem eles, se o Windows não baixar o driver sozinho, o Nano não vira porta COM.
+
+ftdi/   FTDI VCP (Nano com FT232R, como o EJDeck), versão 2.12.36.20 (28/10/2024)
+        Origem: https://ftdichip.com/drivers/vcp-drivers/ - CDM-v2.12.36.20-WHQL-Certified.zip
+        sha256 do zip: e8ebf401d06994183694d78e5855ed5ab026bdfa8c3d4e4ccde09ec238a0eaf1
+        Licença da FTDI: distribuição permitida junto com produtos que usam chips FTDI.
+
+ch340/  WCH CH340/CH341 (Nanos clones), versão 4.0.2026.02 (11/02/2026), pasta "WIN 1X" (Windows 10 e 11)
+        Origem: https://www.wch-ic.com/downloads/CH341SER_ZIP.html - CH341SER.zip
+        sha256 do zip: 59967d9ce371d0bf3df02dec0b66c8dfbf9ca576da0572ff4404148a7c381807
+
+Arquivos copiados sem alteração (os .cat são assinados pela Microsoft, WHQL). Ficaram de fora só os que o .inf não
+usa: bibliotecas de desenvolvimento da FTDI (.lib, .h) e o SETUP.EXE e as versões para Windows 9X da WCH.
