@@ -443,11 +443,70 @@ def comando_do_app():
 
 
 AUTOSTART_LINUX = os.path.expanduser("~/.config/autostart/ejdeck.desktop")
+MENU_LINUX = os.path.expanduser("~/.local/share/applications/ejdeck.desktop")
+ICONE_LINUX = os.path.expanduser("~/.local/share/icons/hicolor/512x512/apps/ejdeck.png")
+
+
+CHAVE_CAMINHO = "X-EJDECK-Caminho="  # o AppImage para o qual o atalho foi escrito
+
+
+def _exec_desktop(args):
+    """Linha Exec de um .desktop: cada argumento entre aspas com " ` $ \\ escapados e, por cima, as barras dobradas
+    (o .desktop tira uma camada de escape antes de ler as aspas). Caminho com espaço, $ ou \\ funciona."""
+    return " ".join('"' + "".join("\\" + c if c in '"`$\\' else c for c in a) + '"' for a in args).replace("\\", "\\\\")
+
+
+def _escrever_se_mudou(caminho, conteudo):
+    """Só grava se mudou (texto ou bytes): reescrever o .desktop a cada abertura faria o KDE refazer o cache do menu."""
+    dados = conteudo.encode("utf-8") if isinstance(conteudo, str) else conteudo
+    try:
+        with open(caminho, "rb") as f:
+            if f.read() == dados:
+                return
+    except OSError:
+        pass
+    os.makedirs(os.path.dirname(caminho), exist_ok=True)
+    with open(caminho, "wb") as f:
+        f.write(dados)
+
+
+def _linha_caminho():
+    return CHAVE_CAMINHO + comando_do_app()[0].replace("\\", "\\\\") + "\n"
+
+
+def atalho_e_meu(arquivo):
+    """Ao abrir, o app só reescreve um atalho que é dele ou que aponta para um AppImage que sumiu (foi movido).
+    Abrir outra cópia (uma baixada para testar, por exemplo) não toma o menu nem o início com o PC dela."""
+    try:
+        with open(arquivo, encoding="utf-8") as f:
+            linha = next((l for l in f if l.startswith(CHAVE_CAMINHO)), None)
+    except OSError:
+        return True
+    if linha is None:  # atalho de uma versão antiga, sem o caminho: atualiza
+        return True
+    alvo = linha[len(CHAVE_CAMINHO):].rstrip("\n").replace("\\\\", "\\")
+    return alvo == comando_do_app()[0] or not os.path.exists(alvo)
+
+
+def no_menu(ligar, icone):
+    """AppImage: entrada no menu de aplicativos com a logo, apontando para o próprio arquivo. A atualização troca o
+    AppImage no mesmo caminho, então a entrada continua valendo; se ele for movido, o app corrige ao abrir."""
+    if not ligar:
+        for c in (MENU_LINUX, ICONE_LINUX):
+            if os.path.exists(c):
+                os.remove(c)
+        return
+    with open(icone, "rb") as f:
+        _escrever_se_mudou(ICONE_LINUX, f.read())
+    _escrever_se_mudou(MENU_LINUX, "[Desktop Entry]\nType=Application\nName=EJ//DECK\n"
+                       f"Comment={tr('Deck de controle: volume, atalhos, sons e mais')}\n"
+                       f"Exec={_exec_desktop(comando_do_app())}\nIcon=ejdeck\nTerminal=false\nStartupNotify=true\n"
+                       "StartupWMClass=EJ//DECK\nCategories=Utility;\n" + _linha_caminho())
 
 
 def iniciar_com_pc(ligar):
-    cmd = " ".join(f'"{c}"' for c in comando_do_app()) + " --bandeja"
-    if WINDOWS:
+    if WINDOWS:  # no registro, aspas simples; o escape de .desktop dobraria as barras do caminho
+        cmd = " ".join(f'"{c}"' for c in comando_do_app()) + " --bandeja"
         import winreg
         with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\Microsoft\Windows\CurrentVersion\Run", 0,
                             winreg.KEY_SET_VALUE) as k:
@@ -459,8 +518,8 @@ def iniciar_com_pc(ligar):
                 except FileNotFoundError:
                     pass
     elif ligar:
-        os.makedirs(os.path.dirname(AUTOSTART_LINUX), exist_ok=True)
-        with open(AUTOSTART_LINUX, "w", encoding="utf-8") as f:
-            f.write(f"[Desktop Entry]\nType=Application\nName=EJ//DECK\nExec={cmd}\nX-GNOME-Autostart-enabled=true\n")
+        _escrever_se_mudou(AUTOSTART_LINUX, "[Desktop Entry]\nType=Application\nName=EJ//DECK\n"
+                           f"Exec={_exec_desktop(comando_do_app())} --bandeja\nIcon=ejdeck\n"
+                           "X-GNOME-Autostart-enabled=true\n" + _linha_caminho())
     elif os.path.exists(AUTOSTART_LINUX):
         os.remove(AUTOSTART_LINUX)
