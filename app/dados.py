@@ -150,7 +150,7 @@ def novo_perfil(dados, nome, modelo):
 
 
 def padrao():
-    dados = {"config": {"tema": "escuro", "destaque": "#9D4EDD", "iniciarComPC": False, "fecharParaBandeja": True,
+    dados = {"config": {"tema": "escuro", "destaque": "#9D4EDD", "iniciarComPC": False, "menuApp": True, "fecharParaBandeja": True,
                         "permitirNotificacoes": True, "notificarCamada": False, "shiftFino": False,
                         "retomarPot": True, "ledMicMudo": True, "idioma": "",
                         "buscarAtualizacoes": True, "atualizarSozinho": False,

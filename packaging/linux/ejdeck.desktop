@@ -4,5 +4,5 @@ Name=EJ//DECK
 Comment=Deck de controle: volume, atalhos, sons e mais
 Exec=EJDECK
 Icon=ejdeck
-Categories=Utility;AudioVideo;
+Categories=Utility;
 Terminal=false

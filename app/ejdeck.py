@@ -1510,7 +1510,7 @@ class PaginaConfig(Pagina):
 
         # --- sistema ---
         v = self.cartao(tr("Sistema"))
-        for chave, ic, titulo, desc in (
+        opcoes = [
                 ("iniciarComPC", "power", tr("Iniciar com o PC"), tr("Abre o EJ//DECK quando você entra no sistema")),
                 ("fecharParaBandeja", "tray", tr("Fechar para a bandeja"),
                  tr("O X esconde a janela e o deck continua funcionando")),
@@ -1525,7 +1525,11 @@ class PaginaConfig(Pagina):
                 ("buscarAtualizacoes", "replay", tr("Buscar atualizações"),
                  tr("Ao abrir e a cada 6 horas, procura uma versão nova no GitHub")),
                 ("atualizarSozinho", "import", tr("Atualizar sozinho"),
-                 tr("Ao abrir, instala a versão nova sem perguntar (instalador do Windows e AppImage)"))):
+                 tr("Ao abrir, instala a versão nova sem perguntar (instalador do Windows e AppImage)"))]
+        if atualizar.instalacao() == "appimage":  # o instalador do Windows já põe no Menu Iniciar
+            opcoes.insert(1, ("menuApp", "app", tr("Mostrar no menu de aplicativos"),
+                              tr("Atalho com a logo no menu iniciar, apontando para este AppImage")))
+        for chave, ic, titulo, desc in opcoes:
             h = QHBoxLayout()
             h.addWidget(caixa_icone(ic, False, 40, 20))
             h.addSpacing(10)
@@ -1602,17 +1606,20 @@ class PaginaConfig(Pagina):
 
     def _mudar(self, chave, valor):
         cfg = self.j.cfg
-        if chave == "iniciarComPC":
+        if chave in ("iniciarComPC", "menuApp"):
             try:
-                sistema.iniciar_com_pc(valor)
+                if chave == "iniciarComPC":
+                    sistema.iniciar_com_pc(valor)
+                else:
+                    sistema.no_menu(valor, ICONE_PNG)
             except OSError as e:
-                QMessageBox.warning(self, tr("Iniciar com o PC"), tr("Não deu para mudar: {erro}", erro=e))
+                QMessageBox.warning(self, tr("Sistema"), tr("Não deu para mudar: {erro}", erro=e))
                 valor = not valor
         cfg[chave] = valor
         self.j.salvar()
         if chave in ("tema", "destaque"):
             self.j.aplicar_tema()
-        elif chave == "iniciarComPC":
+        elif chave in ("iniciarComPC", "menuApp"):
             self.atualizar()
 
     def _idioma(self, idioma):
@@ -2180,6 +2187,20 @@ class NovaAcao(QFrame):
 
 
 trava = None  # trava de instância única; reiniciar() a solta
+ICONE_PNG = dk.get_resource_path(os.path.join("app", "icon.png"))
+
+
+def integrar_appimage(cfg):
+    """AppImage: põe (ou corrige, se o arquivo foi movido) o atalho do menu e o do início com o PC."""
+    if atualizar.instalacao() != "appimage":
+        return
+    try:
+        if cfg["menuApp"] and sistema.atalho_e_meu(sistema.MENU_LINUX):
+            sistema.no_menu(True, ICONE_PNG)
+        if cfg["iniciarComPC"] and sistema.atalho_e_meu(sistema.AUTOSTART_LINUX):
+            sistema.iniciar_com_pc(True)
+    except OSError as e:
+        sistema._falhou(tr("Atalho do menu: {erro}", erro=str(e)))
 
 
 def main():
@@ -2187,6 +2208,7 @@ def main():
     app = QApplication(sys.argv)
     app.setStyle("Fusion")  # mesmo visual no Windows e no Linux, sem herdar o tema do sistema
     app.setApplicationName("EJ//DECK")
+    app.setDesktopFileName("ejdeck")  # o KDE liga a janela ao ejdeck.desktop: logo certa na barra de tarefas
     app.setQuitOnLastWindowClosed(False)
     app.setWindowIcon(QIcon(dk.get_resource_path(os.path.join("app", "icon.ico"))))
     f = app.font()
@@ -2205,6 +2227,7 @@ def main():
     i18n.definir(dados["config"]["idioma"] or automatico)
     W.aplicar_tema(dados["config"])
     j = Janela(dados)
+    integrar_appimage(dados["config"])
     D.salvar(dados)
     if "--bandeja" not in sys.argv or not QSystemTrayIcon.isSystemTrayAvailable():
         j.show()

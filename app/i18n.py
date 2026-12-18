@@ -200,6 +200,11 @@ EN = {
         "Installs the udev rule that gives access to the deck's port and the virtual keyboard without sudo",
     "PROBLEMAS": "PROBLEMS",
     "Não deu para mudar: {erro}": "Couldn't change it: {erro}",
+    "Mostrar no menu de aplicativos": "Show in the applications menu",
+    "Atalho com a logo no menu iniciar, apontando para este AppImage":
+        "Shortcut with the logo in the start menu, pointing to this AppImage",
+    "Deck de controle: volume, atalhos, sons e mais": "Control deck: volume, shortcuts, sounds and more",
+    "Atalho do menu: {erro}": "Menu shortcut: {erro}",
     "A porta é um número (o padrão do OBS é 4455).": "The port is a number (the OBS default is 4455).",
     "Permissões": "Permissions",
     "Isto instala uma regra do sistema (pede sua senha) que libera a porta do deck e o teclado virtual "
