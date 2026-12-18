@@ -500,7 +500,9 @@ def no_menu(ligar, icone):
         _escrever_se_mudou(ICONE_LINUX, f.read())
     _escrever_se_mudou(MENU_LINUX, "[Desktop Entry]\nType=Application\nName=EJ//DECK\n"
                        f"Comment={tr('Deck de controle: volume, atalhos, sons e mais')}\n"
-                       f"Exec={_exec_desktop(comando_do_app())}\nIcon=ejdeck\nTerminal=false\nStartupNotify=true\n"
+                       # Icon com o caminho completo: o menu do Plasma guarda em cache que um ícone "ejdeck" recém-criado não existe
+                       f"Exec={_exec_desktop(comando_do_app())}\nIcon={ICONE_LINUX}\n"
+                       "Terminal=false\nStartupNotify=true\n"
                        "StartupWMClass=EJ//DECK\nCategories=Utility;\n" + _linha_caminho())
 
 

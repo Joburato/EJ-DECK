@@ -73,7 +73,7 @@ class MenuDoAppImage(unittest.TestCase):
         sistema.no_menu(True, self.logo)
         texto = open(self.menu, encoding="utf-8").read()
         self.assertIn('Exec="/home/eu/Área de trabalho/EJ \\\\$DECK.AppImage"\n', texto)  # $ com as duas camadas
-        self.assertIn("Icon=ejdeck\n", texto)
+        self.assertIn(f"Icon={self.icone}\n", texto)  # caminho completo, sem depender do cache de ícones
         self.assertEqual(open(self.icone, "rb").read(), b"\x89PNG logo")
 
         antes = os.stat(self.menu).st_mtime_ns
