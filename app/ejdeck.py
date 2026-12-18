@@ -1644,9 +1644,12 @@ class PaginaConfig(Pagina):
                 "do deck e o teclado virtual /dev/uinput para o seu usuário.\nCom o /dev/uinput, qualquer "
                 "programa seu pode simular teclado e mouse. Continuar?")) != QMessageBox.Yes:
             return
-        # o caminho vai como argumento ($1), nunca dentro do comando que roda como root
-        r = subprocess.run(["pkexec", "sh", "-c", 'install -m0644 "$1" /etc/udev/rules.d/60-ejdeck.rules && '
-                            "udevadm control --reload && udevadm trigger", "sh", regra], capture_output=True, text=True)
+        # o texto da regra vai pela entrada padrão: no AppImage o arquivo está num ponto FUSE que só o usuário lê,
+        # e o root do pkexec levava "acesso negado" ao tentar copiar dali
+        with open(regra, encoding="utf-8") as f:
+            texto = f.read()
+        r = subprocess.run(["pkexec", "sh", "-c", "umask 022 && cat > /etc/udev/rules.d/60-ejdeck.rules && "
+                            "udevadm control --reload && udevadm trigger"], input=texto, capture_output=True, text=True)
         if r.returncode == 0:
             QMessageBox.information(self, tr("Permissões"), tr("Regra instalada. Desconecte e conecte o deck de novo."))
         else:
