@@ -9,6 +9,7 @@ import hashlib
 import json
 import os
 import re
+import ssl
 import subprocess
 import sys
 import tempfile
@@ -20,6 +21,19 @@ REPO = "Joburato/EJ-DECK"
 API = f"https://api.github.com/repos/{REPO}/releases/latest"
 AGENTE = "EJDECK-atualizador"  # o GitHub exige um User-Agent; nome genérico, sem dados de quem usa
 SUFIXO = {"windows": "-windows-setup.exe", "appimage": "-linux-x86_64.AppImage"}
+# Onde cada distro guarda os certificados (Debian/Ubuntu/Arch/Fedora, Fedora/RHEL antigos, openSUSE, Alpine)
+CERTIFICADOS = ("/etc/ssl/certs/ca-certificates.crt", "/etc/pki/tls/certs/ca-bundle.crt",
+                "/etc/ssl/ca-bundle.pem", "/etc/ssl/cert.pem")
+
+
+def contexto_ssl(candidatos=CERTIFICADOS):
+    """No Linux, os certificados do sistema pelo caminho: o OpenSSL que vai no AppImage foi compilado no Ubuntu e
+    procura em /usr/lib/ssl, que o Fedora não tem; sem isso todo HTTPS falha ("confira a internet")."""
+    if not WINDOWS:
+        arquivo = next((c for c in candidatos if os.path.isfile(c)), None)
+        if arquivo:
+            return ssl.create_default_context(cafile=arquivo)
+    return ssl.create_default_context()
 
 
 def numero(versao):
@@ -46,7 +60,7 @@ def instalacao():
 def buscar(timeout=8):
     """Release mais nova: {'versao', 'pagina', 'arquivos': {nome: {'url', 'sha256'}}}. Levanta OSError sem rede."""
     req = urllib.request.Request(API, headers={"User-Agent": AGENTE, "Accept": "application/vnd.github+json"})
-    with urllib.request.urlopen(req, timeout=timeout) as r:
+    with urllib.request.urlopen(req, timeout=timeout, context=contexto_ssl()) as r:
         rel = json.load(r)
     arquivos = {a["name"]: {"url": a["browser_download_url"], "sha256": (a.get("digest") or "").removeprefix("sha256:")}
                 for a in rel.get("assets", [])}
@@ -66,7 +80,7 @@ def baixar(url, sha256, destino, progresso=None, timeout=30):
     parte, h, feito = destino + ".parte", hashlib.sha256(), 0
     req = urllib.request.Request(url, headers={"User-Agent": AGENTE})
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as r, open(parte, "wb") as f:
+        with urllib.request.urlopen(req, timeout=timeout, context=contexto_ssl()) as r, open(parte, "wb") as f:
             total = int(r.headers.get("Content-Length") or 0)
             while bloco := r.read(1 << 16):
                 f.write(bloco)

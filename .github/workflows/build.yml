@@ -76,6 +76,7 @@ jobs:
       - name: AppImage
         run: |
           VERSAO="${GITHUB_REF_NAME#v}"
+          VERSAO="${VERSAO//\//-}"  # em PR o ref é "6/merge"; a barra quebra o nome do arquivo
           mkdir -p AppDir/usr/lib
           cp -r dist/EJDECK AppDir/usr/lib/
           cp packaging/linux/AppRun packaging/linux/ejdeck.desktop AppDir/
@@ -122,6 +123,7 @@ jobs:
         shell: bash
         run: |
           VERSAO="${GITHUB_REF_NAME#v}"
+          VERSAO="${VERSAO//\//-}"  # em PR o ref é "6/merge"; a barra quebra o nome do arquivo
           "/c/Program Files (x86)/Inno Setup 6/ISCC.exe" "//DVersao=${VERSAO}" packaging/windows/ejdeck.iss
           (cd dist && 7z a -tzip "EJDECK-${VERSAO}-windows-portable.zip" EJDECK > /dev/null)
           ls dist

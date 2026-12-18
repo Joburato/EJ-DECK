@@ -3,6 +3,7 @@ import hashlib
 import os
 import pathlib
 import shutil
+import ssl
 import sys
 import tempfile
 import unittest
@@ -34,6 +35,18 @@ class Versoes(unittest.TestCase):
             self.assertEqual(atualizar.instalacao(), "appimage")
         with mock.patch.dict(os.environ, {}, clear=True):
             self.assertEqual(atualizar.instalacao(), "fonte")
+
+
+@unittest.skipIf(sys.platform == "win32", "no Windows o Python usa os certificados do sistema")
+class Certificados(unittest.TestCase):
+    def test_usa_o_arquivo_do_sistema_mesmo_com_openssl_de_outra_distro(self):
+        pasta = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, pasta)
+        vazio = os.path.join(pasta, "vazio.pem")  # caminho de outra distro, que aqui não existe
+        real = next(c for c in atualizar.CERTIFICADOS if os.path.isfile(c))
+        ctx = atualizar.contexto_ssl((vazio, real))
+        self.assertGreater(ctx.cert_store_stats()["x509_ca"], 50)  # carregou as autoridades do sistema
+        self.assertEqual(ctx.verify_mode, ssl.CERT_REQUIRED)      # e continua conferindo o certificado
 
 
 class Download(unittest.TestCase):
